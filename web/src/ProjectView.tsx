@@ -68,6 +68,13 @@ export function ProjectView({
     }
   };
 
+  const shownId = (videos?.find((v) => v.id === selected) ?? videos?.[0])?.id;
+  useEffect(() => {
+    // replaceState: guarda el video en el enlace sin llenar el historial ni volver a pintar la ruta
+    const hash = `#/projects/${projectId}/videos/${shownId}`;
+    if (shownId && location.hash !== hash) history.replaceState(null, "", hash);
+  }, [projectId, shownId]);
+
   if (loadError)
     return (
       <main className="page">
@@ -84,9 +91,6 @@ export function ProjectView({
     );
 
   const video = videos.find((v) => v.id === selected) ?? videos[0];
-  // replaceState: guarda el video en el enlace sin llenar el historial ni volver a pintar la ruta
-  if (video && firstVideo !== video.id && location.hash !== `#/projects/${projectId}/videos/${video.id}`)
-    history.replaceState(null, "", `#/projects/${projectId}/videos/${video.id}`);
   const importButton = (
     <button
       type="button"
