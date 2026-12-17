@@ -1,5 +1,16 @@
 import { type Edit, SUBTITLE_PRESETS, type SubtitlePreset } from "./api.ts";
-import { type Kept, sourceToFinal } from "./timeline.ts";
+import { type Kept, mergeRanges, sourceToFinal } from "./timeline.ts";
+
+/**
+ * Whisper da tiempos aproximados y una palabra no se dice dentro de una pausa medida. Una palabra que cae dentro de un
+ * corte de silencio (y de ningún otro corte que rija) se queda en los subtítulos; solo las de otros cortes desaparecen.
+ */
+export function silenceOnly(edit: Edit): (w: { start: number; end: number }) => boolean {
+  const others = mergeRanges(edit.cuts.filter((c) => c.on && edit.cutTypes[c.type] && c.type !== "silence"));
+  return (w) => !others.some((r) => r.start < w.end && w.start < r.end);
+}
+/** Cuánto se ve en pantalla una palabra rescatada de un silencio. */
+const RESCUED = 0.12;
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "'": "&#39;", "<": "&lt;", ">": "&gt;" };
 /** Todo texto de la persona o de la transcripción pasa por aquí antes de llegar al HTML. */
@@ -38,22 +49,20 @@ export function litWords(words: Lit[], at: number, end: number): Lit[] {
  */
 export function subtitlesHtml(edit: Edit, kept: Kept[]): string {
   const { groups, style } = edit.subtitles;
+  const free = silenceOnly(edit);
   return groups
     .map((group, n) => {
       const at = sourceToFinal(kept, group.start);
       const end = sourceToFinal(kept, group.end);
-      const words = litWords(
-        group.words
-          .map((w) => ({
-            text: escapeHtml(w.text),
-            from: sourceToFinal(kept, w.start),
-            to: sourceToFinal(kept, w.end),
-          }))
-          .filter((w) => w.to - w.from > 0.001), // una palabra que cayó entera en un corte ya no se dice
-        at,
-        end,
-      );
-      if (end - at < MIN_SHOWN || words.length === 0) return "";
+      const heard = group.words.flatMap((w) => {
+        const [from, to] = [sourceToFinal(kept, w.start), sourceToFinal(kept, w.end)];
+        if (to - from > 0.001) return [{ text: escapeHtml(w.text), from, to }];
+        // Cayó entera en un corte: ya no se dice, salvo que sea de un silencio (queda en el audio más cercano).
+        return free(w) ? [{ text: escapeHtml(w.text), from, to: from + RESCUED }] : [];
+      });
+      const stop = Math.max(end, ...heard.map((w) => w.to));
+      const words = litWords(heard, at, stop);
+      if (stop - at < MIN_SHOWN || words.length === 0) return "";
       const look = { ...style, ...group.style };
       const preset: SubtitlePreset = SUBTITLE_PRESETS.includes(look.preset) ? look.preset : "clean";
       const y = Math.min(1, Math.max(0, Number(look.y) || 0));
@@ -67,11 +76,14 @@ export function subtitlesHtml(edit: Edit, kept: Kept[]): string {
       words.forEach((w, k) => {
         const next = words[k + 1];
         const from = Math.max(w.from, cursor);
-        const to = next && next.from - w.to <= PAUSE ? Math.max(next.from, from) : Math.max(w.to, from);
+        const to =
+          next && next.from - w.to <= PAUSE
+            ? Math.max(next.from, Math.min(w.to, from + RESCUED))
+            : Math.max(w.to, from);
         tiles.push(tile(tiles.length, cursor, from), tile(tiles.length + 1, from, to, k));
         cursor = to;
       });
-      tiles.push(tile(tiles.length, cursor, end));
+      tiles.push(tile(tiles.length, cursor, stop));
       return tiles.filter(Boolean).join("\n");
     })
     .filter(Boolean)

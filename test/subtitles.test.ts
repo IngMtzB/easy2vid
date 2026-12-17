@@ -254,6 +254,52 @@ describe("líneas sobre lo que queda tras los cortes", () => {
   });
 });
 
+describe("una palabra dentro de una pausa medida", () => {
+  // Whisper situó "me" entera dentro de la pausa: el audio la tiene, así que el subtítulo también.
+  const spoken = [
+    ["a", 16.4, 16.5],
+    ["pegar", 16.5, 16.9],
+    ["se", 16.9, 17.18],
+    ["me", 17.25, 17.33],
+    ["olvidaba", 17.49, 18],
+    ["decirles", 18, 18.6],
+    ["que", 18.6, 18.8],
+  ] as const;
+  const words = spoken.map(([text, start, end], i) => ({ id: `w${i}`, text, start, end }));
+  const make = (type: Cut["type"], silence = true): Edit => {
+    const edit = { ...base, words, cuts: [{ ...cut(17.18, 17.49), type }] };
+    return regroup({ ...edit, cutTypes: { ...edit.cutTypes, silence, manual: true } });
+  };
+  const texts = (edit: Edit) => tiles(edit).map((p) => p.html.replace(/<[^>]+>/g, ""));
+  const grouped = (edit: Edit) => edit.subtitles.groups.map((g) => g.words.map((w) => w.text).join(" ")).join(" ");
+
+  test("dentro de un corte de silencio se queda, en orden y con duración visible", () => {
+    const edit = make("silence");
+    expect(grouped(edit)).toBe("a pegar se me olvidaba decirles que");
+    expect(texts(edit).some((x) => x.includes("se me"))).toBe(true);
+    const lit = tiles(edit).filter((p) => p.html.includes('class="on">me<'));
+    expect(lit).toHaveLength(1);
+    expect(lit[0]?.dur).toBeGreaterThan(0.05);
+  });
+
+  test("dentro de un corte manual desaparece", () => {
+    const edit = make("manual");
+    expect(grouped(edit)).toBe("a pegar se olvidaba decirles que");
+    expect(texts(edit).join(" ")).not.toContain(" me ");
+  });
+
+  test("apagar y encender los silencios deja el mismo texto", () => {
+    const on = make("silence");
+    const off = make("silence", false);
+    expect(grouped(off)).toBe(grouped(on));
+    expect(
+      regroup({ ...off, cutTypes: { ...off.cutTypes, silence: true } }, off).subtitles.groups.map((g) =>
+        g.words.map((w) => w.text),
+      ),
+    ).toEqual(on.subtitles.groups.map((g) => g.words.map((w) => w.text)));
+  });
+});
+
 describe("editar subtítulos por la API", () => {
   let t: Awaited<ReturnType<typeof startApp>>;
   beforeAll(async () => {

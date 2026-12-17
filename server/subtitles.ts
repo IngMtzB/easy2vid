@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Edit, Range, SubtitleGroup, Word } from "../shared/api.ts";
+import { silenceOnly } from "../shared/subtitles.ts";
 import { activeCuts, editKept, type Kept, mergeRanges, sourceToFinal } from "../shared/timeline.ts";
 import { newId } from "./store.ts";
 
@@ -39,7 +40,12 @@ interface Line {
  * no deja una palabra colgada al final ("se", "que", "y") ni una línea suelta de una palabra si puede unirse,
  * y deja cada línea en pantalla el tiempo de leerla sin pasar de su tramo ni de lo que viene después (avoid).
  */
-export function groupWords(words: Word[], kept?: Kept[], avoid: Range[] = []): SubtitleGroup[] {
+export function groupWords(
+  words: Word[],
+  kept?: Kept[],
+  avoid: Range[] = [],
+  free: Set<string> = new Set(),
+): SubtitleGroup[] {
   const map = kept ?? [{ start: 0, end: Number.POSITIVE_INFINITY, at: 0 }];
   const lines: Line[] = [];
   for (const [i, word] of words.entries()) {
@@ -51,7 +57,9 @@ export function groupWords(words: Word[], kept?: Kept[], avoid: Range[] = []): S
     }
     const gap = word.start - spoken(prev);
     const seen = sourceToFinal(map, word.start) - sourceToFinal(map, spoken(prev));
-    const hard = gap - seen > 0.01 || seen >= PAUSE_BREAK || sentenceEnd(prev);
+    // Una palabra rescatada de un silencio no parte la línea: ahí no hay corte para quien habla.
+    const hard =
+      (gap - seen > 0.01 && !free.has(word.id) && !free.has(prev.id)) || seen >= PAUSE_BREAK || sentenceEnd(prev);
     const soft = !fits([...line.words, word]) || (/[,;:]$/.test(prev.text) && line.words.length >= 3);
     if (hard || soft) lines.push({ words: [word], hard });
     else line.words.push(word);
@@ -128,13 +136,19 @@ export function regroup(after: Edit, before?: Edit): Edit {
     before && before.subtitles.groups.length > 0
       ? before.words
           .filter(
-            (w) => !isCut(w, mergeRanges(activeCuts(before))) && !before.subtitles.groups.some((g) => holds(g, w)),
+            (w) =>
+              (!isCut(w, mergeRanges(activeCuts(before))) || silenceOnly(before)(w)) &&
+              !before.subtitles.groups.some((g) => holds(g, w)),
           )
           .map((w) => w.id)
       : [],
   );
-  const usable = after.words.filter((w) => !isCut(w, cuts) && !gone.has(w.id) && !edited.some((g) => holds(g, w)));
-  const fresh = groupWords(usable, editKept(after), edited).map((g) => ({
+  const free = silenceOnly(after);
+  const rescued = new Set(after.words.filter((w) => isCut(w, cuts) && free(w)).map((w) => w.id));
+  const usable = after.words.filter(
+    (w) => (!isCut(w, cuts) || rescued.has(w.id)) && !gone.has(w.id) && !edited.some((g) => holds(g, w)),
+  );
+  const fresh = groupWords(usable, editKept(after), edited, rescued).map((g) => ({
     ...g,
     id: edited.some((e) => e.id === g.id) ? newId() : g.id,
   }));
