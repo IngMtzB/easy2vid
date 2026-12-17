@@ -17,13 +17,27 @@ interface Props {
   onSelect: (id: string | null) => void;
   onSeek: (sourceTime: number) => void;
   onMove: (id: string, range: { start: number; end: number }) => void;
+  selectedGroup: string | null;
+  onSelectGroup: (id: string) => void;
   onAdd: () => void;
   /** Solo los cortes manuales se pueden quitar; los demás se restauran apagándolos. */
   onRemove: (() => void) | null;
 }
 
 /** El original de punta a punta: lo que se conserva, lo que se corta y lo restaurado, con las palabras encima. */
-export function Timeline({ edit, kept, sourceTime, selected, onSelect, onSeek, onMove, onAdd, onRemove }: Props) {
+export function Timeline({
+  edit,
+  kept,
+  sourceTime,
+  selected,
+  onSelect,
+  selectedGroup,
+  onSelectGroup,
+  onSeek,
+  onMove,
+  onAdd,
+  onRemove,
+}: Props) {
   const t = useT();
   const { duration } = edit.source;
   const box = useRef<HTMLDivElement>(null);
@@ -159,6 +173,21 @@ export function Timeline({ edit, kept, sourceTime, selected, onSelect, onSeek, o
                 onClick={() => onSeek(w.start)}
               >
                 {(w.end - w.start) * pps > 26 ? w.text : ""}
+              </button>
+            ))}
+          </div>
+          <div className="lane subs">
+            {edit.subtitles.groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className="sub-block"
+                aria-pressed={selectedGroup === g.id}
+                aria-label={t.subtitleBlock(precise(g.start), g.words.map((w) => w.text).join(" "))}
+                style={{ left: g.start * pps, width: Math.max(4, (g.end - g.start) * pps - 1) }}
+                onClick={() => onSelectGroup(g.id)}
+              >
+                {g.words.map((w) => w.text).join(" ")}
               </button>
             ))}
           </div>

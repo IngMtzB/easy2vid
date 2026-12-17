@@ -1,4 +1,5 @@
 import type { Edit, Format } from "./api.ts";
+import { escapeHtml, subtitlesCss, subtitlesHtml } from "./subtitles.ts";
 import { editKept, finalDuration } from "./timeline.ts";
 
 export const OUTPUT_SIZE: Record<Format, { width: number; height: number }> = {
@@ -17,8 +18,7 @@ export function outputFps(sourceFps: number): string {
   return FRAME_RATES.reduce((best, rate) => (off(rate) < off(best) ? rate : best));
 }
 
-const ENTITIES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" };
-const attr = (value: string) => value.replace(/[&"<>]/g, (c) => ENTITIES[c] ?? c);
+const attr = escapeHtml;
 const sec = (n: number) => String(Math.round(n * 10000) / 10000);
 /** Un clic en cada unión de dos tramos se evita con una caída y subida de volumen muy cortas. */
 const FADE = 0.012;
@@ -47,12 +47,12 @@ export function compositionHtml(edit: Edit): string {
 <style>
 body { margin: 0; background: #000; }
 #root { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: #000; }
-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-</style>
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }${subtitlesCss(width, height)}</style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-width="${width}" data-height="${height}" data-duration="${sec(duration)}" data-fps="${outputFps(source.fps)}">
 ${clips}
+${subtitlesHtml(edit, kept)}
 </div>
 </body>
 </html>

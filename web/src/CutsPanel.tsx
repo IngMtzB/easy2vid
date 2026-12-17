@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { CUT_TYPES, type CutType, type Health, type Project } from "../../shared/api.ts";
 import { finalDuration, type Kept, sourceToFinal } from "../../shared/timeline.ts";
 import { clock, precise, useT } from "./i18n.ts";
 import { JobNote } from "./JobNote.tsx";
+import { NumberField } from "./NumberField.tsx";
 import { PROVIDER_NAMES } from "./ProjectSettings.tsx";
 import { isActive, type VideoState } from "./useVideo.ts";
 
@@ -118,45 +118,5 @@ export function CutsPanel({
         </ul>
       )}
     </section>
-  );
-}
-
-/** Un número que se guarda al salir del campo o con Enter, no a cada tecla. */
-function NumberField({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min: number;
-  max: number;
-  onCommit: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    const n = Number(draft);
-    setDraft(null);
-    if (draft !== null && Number.isFinite(n) && n >= min && n <= max && n !== value) onCommit(n);
-  };
-  return (
-    <label className="field">
-      {label}
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={0.05}
-        value={draft ?? value}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === "Enter" && commit()}
-      />
-      {hint && <span className="muted">{hint}</span>}
-    </label>
   );
 }

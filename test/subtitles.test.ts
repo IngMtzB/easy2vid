@@ -1,0 +1,199 @@
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { newEdit } from "../server/model.ts";
+import { groupWords } from "../server/subtitles.ts";
+import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
+import { compositionHtml } from "../shared/composition.ts";
+import { editKept, finalToSource } from "../shared/timeline.ts";
+import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
+
+const base = newEdit({ file: "original.mp4", name: "c.mp4", duration: 30, width: 720, height: 1280, fps: 30 }, "9:16");
+const group = (extra: Partial<SubtitleGroup> = {}): SubtitleGroup => ({
+  id: "g1",
+  start: 10,
+  end: 12,
+  words: [
+    { text: "hola", start: 10, end: 10.5 },
+    { text: "amigos", start: 10.5, end: 11.2 },
+    { text: "míos", start: 11.2, end: 12 },
+  ],
+  edited: false,
+  ...extra,
+});
+const cut = (start: number, end: number, on = true): Cut => ({
+  id: `c${start}`,
+  type: "manual",
+  start,
+  end,
+  reason: "",
+  on,
+  edited: true,
+});
+const withSubs = (cuts: Cut[], g = group()): Edit => ({ ...base, cuts, subtitles: { ...base.subtitles, groups: [g] } });
+const subs = (edit: Edit) =>
+  [...compositionHtml(edit).matchAll(/<div id="s\d+"[^>]*data-start="([\d.]+)" data-duration="([\d.]+)"/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+
+describe("subtítulos en la composición", () => {
+  test("cada línea es HTML con sus palabras y una animación CSS por palabra, sin GSAP", () => {
+    const html = compositionHtml(withSubs([]));
+    expect(html).toMatch(/<div id="s0" class="clip sub sub-clean" data-start="10" data-duration="2"/);
+    expect(html).toContain('<span class="w" style="--at:0.5s;--len:0.7s">amigos</span>');
+    expect(html).toContain("@keyframes on");
+    expect(html).not.toMatch(/gsap|studio/i);
+    expect(html).toMatch(/id="root"[^>]* data-no-timeline /);
+  });
+
+  test("el tiempo de la línea sigue al audio: restaurar un corte no la desfasa", () => {
+    const cuts = [cut(2, 4), cut(20, 22)];
+    expect(subs(withSubs(cuts))).toEqual([[8, 2]]); // 10 - 2 s cortados antes
+    expect(subs(withSubs([cut(2, 4, false), cut(20, 22)]))).toEqual([[10, 2]]); // restaurado: vuelve a su sitio
+    for (const edit of [withSubs(cuts), withSubs([cut(2, 4, false)]), withSubs([cut(2, 6), cut(11.5, 11.6)])]) {
+      const kept = editKept(edit);
+      const [[at]] = subs(edit) as [[number, number]];
+      // Lo que se oye en ese instante final es exactamente el audio original donde empieza la línea.
+      expect(finalToSource(kept, at)).toBeCloseTo(10, 3);
+    }
+  });
+
+  test("un corte dentro de la línea quita las palabras cortadas y junta las demás", () => {
+    const edit = withSubs([cut(10.5, 11.2)]);
+    const html = compositionHtml(edit);
+    expect(html).not.toContain(">amigos<");
+    expect(html).toContain(">hola<");
+    expect(html).toContain(">míos<");
+    expect(subs(edit)).toEqual([[10, 1.3]]);
+  });
+
+  test("una línea que cae entera en un corte desaparece", () => {
+    expect(subs(withSubs([cut(9, 13)]))).toEqual([]);
+  });
+
+  test("posición, apariencia de todas y apariencia de una", () => {
+    const edit = withSubs([], group({ style: { preset: "box", y: 0.12 } }));
+    edit.subtitles.style = { preset: "pop", y: 0.5 };
+    const html = compositionHtml({
+      ...edit,
+      subtitles: {
+        ...edit.subtitles,
+        groups: [
+          edit.subtitles.groups[0] as SubtitleGroup,
+          group({ id: "g2", start: 14, end: 15, words: [{ text: "x", start: 14, end: 15 }] }),
+        ],
+      },
+    });
+    expect(html).toMatch(/class="clip sub sub-box"[^>]*style="top:12%"/);
+    expect(html).toMatch(/class="clip sub sub-pop"[^>]*style="top:50%"/);
+    for (const preset of ["clean", "box", "pop"]) expect(html).toContain(`.sub-${preset} {`);
+  });
+
+  test("escapa el texto de la persona y de la transcripción, y un estilo raro no pasa", () => {
+    const evil = `<img src=x onerror=alert(1)> & "q" 'a' </div><script>x</script>`;
+    const g = group({
+      words: [{ text: evil, start: 10, end: 11 }],
+      style: { preset: 'x"><script>' as never, y: Number.NaN },
+    });
+    const html = compositionHtml(withSubs([], g));
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain(
+      "&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot; &#39;a&#39; &lt;/div&gt;&lt;script&gt;x&lt;/script&gt;",
+    );
+    expect(html).toContain("sub-clean");
+  });
+});
+
+describe("agrupar palabras", () => {
+  test("líneas cortas que cortan en las pausas y no estiran la última palabra", () => {
+    const words = TRANSCRIPT.map((w, i) => ({ ...w, id: `w${i}` }));
+    const groups = groupWords(words);
+    expect(groups.length).toBeGreaterThan(15);
+    for (const g of groups) {
+      expect(g.words.length).toBeLessThanOrEqual(5);
+      expect(g.end).toBeGreaterThan(g.start);
+      expect(g.words.every((w) => w.start >= g.start && w.end <= g.end + 1e-6)).toBe(true);
+    }
+    // "de," dura 0,8 s en whisper porque cubre una pausa; aquí se limita a lo que se dice.
+    const stretched = groups.flatMap((g) => g.words).find((w) => w.text === "de,");
+    expect((stretched?.end ?? 9) - (stretched?.start ?? 0)).toBeLessThan(0.5);
+  });
+});
+
+describe("editar subtítulos por la API", () => {
+  let t: Awaited<ReturnType<typeof startApp>>;
+  beforeAll(async () => {
+    t = await startApp({ transcribe: fixedTranscriber });
+  });
+  afterAll(() => t.close());
+
+  const setup = async () => {
+    const v = await t.video();
+    await v.job("transcribe");
+    const edit = await v.edit();
+    return { v, edit, first: edit.subtitles.groups[0] as SubtitleGroup };
+  };
+
+  test("la transcripción deja líneas y ninguna está tocada", async () => {
+    const { edit } = await setup();
+    expect(edit.subtitles.groups.length).toBeGreaterThan(15);
+    expect(edit.subtitles.groups.every((g) => !g.edited)).toBe(true);
+    expect(edit.subtitles.style).toEqual({ preset: "clean", y: 0.78 });
+  });
+
+  test("cambiar el texto, los tiempos, la posición y el estilo de una línea", async () => {
+    const { v, first } = await setup();
+    const same = first.words.length;
+    expect(
+      (await v.patchEdit({ groups: [{ id: first.id, text: first.words.map((w) => w.text.toUpperCase()).join(" ") }] }))
+        .status,
+    ).toBe(200);
+    let g = (await v.edit()).subtitles.groups[0] as SubtitleGroup;
+    expect(g.words.map((w) => [w.start, w.end])).toEqual(first.words.map((w) => [w.start, w.end])); // mismas palabras: mismos tiempos
+    expect(g.words.map((w) => w.text)).toEqual(first.words.map((w) => w.text.toUpperCase()));
+    expect(g.edited).toBe(true);
+
+    await v.patchEdit({
+      groups: [
+        {
+          id: first.id,
+          text: "una frase nueva y más larga que antes sí",
+          start: 1,
+          end: 3,
+          style: { preset: "pop", y: 0.2 },
+        },
+      ],
+    });
+    g = (await v.edit()).subtitles.groups[0] as SubtitleGroup;
+    expect(g.words).toHaveLength(9);
+    expect([g.start, g.end, g.style]).toEqual([1, 3, { preset: "pop", y: 0.2 }]);
+    expect(g.words[0]?.start).toBe(1);
+    expect(g.words.at(-1)?.end).toBe(3);
+    expect(same).toBeGreaterThan(0);
+
+    await v.patchEdit({ subtitleStyle: { preset: "box", y: 0.5 } });
+    expect((await v.edit()).subtitles.style).toEqual({ preset: "box", y: 0.5 });
+    const html = (await t.call("GET", `/api/videos/${v.id}/composition/`)).body.toString();
+    expect(html).toContain("sub-pop");
+    expect(html).toContain(">frase<");
+  });
+
+  test("texto vacío o demasiado largo, ventana invertida: se rechazan", async () => {
+    const { v, first, edit } = await setup();
+    for (const change of [{ text: " " }, { text: "x".repeat(301) }, { start: 5, end: 4 }, { end: 9999 }])
+      expect((await v.patchEdit({ groups: [{ id: first.id, ...change }] })).status).toBe(400);
+    expect(await v.edit()).toEqual(edit);
+  });
+
+  test("quitar una línea, y que transcribir de nuevo no pise una línea editada", async () => {
+    const { v, edit, first } = await setup();
+    const [, removed, ...others] = edit.subtitles.groups;
+    expect(removed).toBeDefined();
+    await v.patchEdit({ groups: [{ ...first, text: "editada" }, ...others] });
+    const mid = await v.edit();
+    expect(mid.subtitles.groups).toHaveLength(edit.subtitles.groups.length - 1);
+    await v.job("transcribe");
+    const after = (await v.edit()).subtitles.groups;
+    expect(after.find((g) => g.words.map((w) => w.text).join(" ") === "editada")).toMatchObject({ edited: true });
+  });
+});

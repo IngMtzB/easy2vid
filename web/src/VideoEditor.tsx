@@ -7,11 +7,12 @@ import { ExportPanel } from "./ExportPanel.tsx";
 import { useT } from "./i18n.ts";
 import { JobNote } from "./JobNote.tsx";
 import { Preview, type PreviewHandle } from "./Preview.tsx";
+import { SubtitlesPanel } from "./SubtitlesPanel.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { isActive, useVideo } from "./useVideo.ts";
 
-type Tab = "transcript" | "cuts" | "export";
+type Tab = "transcript" | "cuts" | "subtitles" | "export";
 
 /** Lo que se ve de un video: la barra de acciones, la vista previa y el panel de lo seleccionado. */
 export function VideoEditor({ video, project, health }: { video: Video; project: Project; health: Health | null }) {
@@ -21,6 +22,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const [tab, setTab] = useState<Tab>("transcript");
   const [finalTime, setFinalTime] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const kept = useMemo(() => editKept(state.edit), [state.edit]);
   const { duration } = state.edit.source;
   const sourceTime = finalToSource(kept, finalTime);
@@ -29,6 +31,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const tabs: { id: Tab; label: string }[] = [
     { id: "transcript", label: t.tabTranscript },
     { id: "cuts", label: t.tabCuts },
+    { id: "subtitles", label: t.tabSubtitles },
     { id: "export", label: t.tabExport },
   ];
 
@@ -51,6 +54,11 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           sourceTime={sourceTime}
           selected={selected}
           onSelect={setSelected}
+          selectedGroup={selectedGroup}
+          onSelectGroup={(id) => {
+            setSelectedGroup(id);
+            setTab("subtitles");
+          }}
           onSeek={seekSource}
           onMove={(id, range) =>
             state.patch({ cuts: state.edit.cuts.map((c) => (c.id === id ? { ...c, ...range } : c)) })
@@ -105,6 +113,9 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
               onSelect={setSelected}
               onSeek={(to) => preview.current?.seek(to)}
             />
+          )}
+          {tab === "subtitles" && (
+            <SubtitlesPanel state={state} selected={selectedGroup} onSelect={setSelectedGroup} onSeek={seekSource} />
           )}
           {tab === "export" && <ExportPanel videoId={video.id} state={state} />}
         </div>
