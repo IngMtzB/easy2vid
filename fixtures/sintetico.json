@@ -1,0 +1,109 @@
+{
+  "file": "sintetico.mp4",
+  "language": "es",
+  "duration": 37.667,
+  "segments": [
+    {
+      "kind": "loose",
+      "start": 0,
+      "end": 2.136,
+      "text": "¿Ya está grabando? A ver, creo que sí."
+    },
+    {
+      "kind": "silence",
+      "start": 2.136,
+      "end": 2.736,
+      "text": ""
+    },
+    {
+      "kind": "speech",
+      "start": 2.736,
+      "end": 7.815,
+      "text": "Hola, qué gusto saludarte. Hoy te cuento tres cosas sobre los cactus que casi nadie sabe."
+    },
+    {
+      "kind": "silence",
+      "start": 7.815,
+      "end": 9.315,
+      "text": ""
+    },
+    {
+      "kind": "retake_discard",
+      "start": 9.315,
+      "end": 11.657,
+      "text": "Un cactus grande puede guardar cientos de"
+    },
+    {
+      "kind": "silence",
+      "start": 11.657,
+      "end": 12.257,
+      "text": ""
+    },
+    {
+      "kind": "retake_keep",
+      "start": 12.257,
+      "end": 16.186,
+      "text": "Un cactus grande puede guardar cientos de litros de agua dentro de su tallo."
+    },
+    {
+      "kind": "silence",
+      "start": 16.186,
+      "end": 18.186,
+      "text": ""
+    },
+    {
+      "kind": "speech",
+      "start": 18.186,
+      "end": 19.602,
+      "text": "Si tienes uno en casa,"
+    },
+    {
+      "kind": "silence",
+      "start": 19.602,
+      "end": 19.802,
+      "text": ""
+    },
+    {
+      "kind": "filler",
+      "start": 19.802,
+      "end": 20.488,
+      "text": "este... eh..."
+    },
+    {
+      "kind": "silence",
+      "start": 20.488,
+      "end": 20.688,
+      "text": ""
+    },
+    {
+      "kind": "speech",
+      "start": 20.688,
+      "end": 23.843,
+      "text": "riégalo solo cuando la tierra esté completamente seca."
+    },
+    {
+      "kind": "silence",
+      "start": 23.843,
+      "end": 24.243,
+      "text": ""
+    },
+    {
+      "kind": "speech",
+      "start": 24.243,
+      "end": 29.147,
+      "text": "En el vivero Espinaverde encontré uno que abre sus flores de noche y las cierra al amanecer."
+    },
+    {
+      "kind": "silence",
+      "start": 29.147,
+      "end": 30.347,
+      "text": ""
+    },
+    {
+      "kind": "speech",
+      "start": 30.347,
+      "end": 37.653,
+      "text": "Eso es todo por hoy. Si te gustó, compártelo con alguien que ame las plantas. Gracias por ver el video y nos vemos en el próximo."
+    }
+  ]
+}
