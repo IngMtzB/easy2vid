@@ -125,6 +125,8 @@ export interface Video {
   /** El último trabajo de cada tipo. */
   jobs: Job[];
   exported: boolean;
+  /** Revisión de edit.json con la que se hizo el MP4 listo, para saber si quedó atrás. */
+  exportedRevision: number | null;
 }
 
 interface Tool {

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import type { CutMethod, Edit, EditPatch, ErrorCode, JobType, Language, Provider
 import { compositionHtml } from "../shared/composition.ts";
 import { Edits } from "./edits.ts";
 import { AppError } from "./errors.ts";
-import { EXPORT_FILE } from "./export.ts";
+import { EXPORT_FILE, EXPORT_INFO } from "./export.ts";
 import { health } from "./health.ts";
 import { Jobs } from "./jobs.ts";
 import { importVideo, PLAYER_DIST } from "./media.ts";
@@ -122,15 +123,19 @@ export async function buildApp(
     },
   );
 
-  const toVideo = ({ id, dir, edit }: { id: string; dir: string; edit: Video["edit"] }): Video => ({
+  const toVideo = async ({ id, dir, edit }: { id: string; dir: string; edit: Video["edit"] }): Promise<Video> => ({
     id,
     edit,
     jobs: jobs.latestFor(id),
     exported: existsSync(join(dir, EXPORT_FILE)),
+    exportedRevision: await readFile(join(dir, EXPORT_INFO), "utf8").then(
+      (text) => JSON.parse(text).revision as number,
+      () => null,
+    ),
   });
 
   app.get<{ Params: { p: string } }>("/api/projects/:p/videos", { schema: params("p") }, async (req) =>
-    (await store.listVideos(req.params.p)).map(toVideo),
+    Promise.all((await store.listVideos(req.params.p)).map(toVideo)),
   );
 
   app.post<{ Params: { p: string }; Querystring: { name: string }; Body: Readable }>(
@@ -148,7 +153,7 @@ export async function buildApp(
     async (req, reply) => {
       await store.listVideos(req.params.p); // 404 antes de recibir el archivo
       const { id, edit } = await importVideo(store, req.params.p, req.query.name, req.body);
-      return reply.code(201).send({ id, edit, jobs: [], exported: false } satisfies Video);
+      return reply.code(201).send({ id, edit, jobs: [], exported: false, exportedRevision: null } satisfies Video);
     },
   );
 

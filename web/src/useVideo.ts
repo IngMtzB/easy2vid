@@ -10,6 +10,7 @@ export function useVideo(video: Video) {
   const [edit, setEdit] = useState(video.edit);
   const [undoDepth, setUndoDepth] = useState<number | null>(null);
   const [error, setError] = useState<ErrorKey | null>(null);
+  const [exportedRevision, setExportedRevision] = useState(video.exportedRevision);
   const [jobs, setJobs] = useState<Partial<Record<JobType, Job>>>(() =>
     Object.fromEntries(video.jobs.map((j) => [j.type, j])),
   );
@@ -80,8 +81,11 @@ export function useVideo(video: Video) {
   const start = useCallback(
     async (type: JobType, methods?: CutMethod[]): Promise<Job | null> => {
       setError(null);
+      const revision = current.current.revision;
       try {
-        return await track(await api.startJob(video.id, type, methods));
+        const job = await track(await api.startJob(video.id, type, methods));
+        if (type === "export" && job.status === "done") setExportedRevision(revision);
+        return job;
       } catch (e) {
         setError(errorCode(e));
         return null;
@@ -109,6 +113,7 @@ export function useVideo(video: Video) {
     start,
     firstEdit,
     exported: video.exported || jobs.export?.status === "done",
+    exportedRevision,
   };
 }
 export type VideoState = ReturnType<typeof useVideo>;

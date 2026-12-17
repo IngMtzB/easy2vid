@@ -70,7 +70,7 @@ export function SubtitlesPanel({
             />
           </div>
           <Look
-            legend={t.thisSubtitle}
+            legend={t.thisLook}
             name={`line-${group.id}`}
             value={{ ...style, ...group.style }}
             inherit={!group.style?.preset}

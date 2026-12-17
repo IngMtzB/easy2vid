@@ -47,7 +47,7 @@ export function Timeline({
   const pps = fit * zoom;
 
   useLayoutEffect(() => {
-    const measure = () => box.current && setFit(Math.max(20, (box.current.clientWidth - 2) / duration));
+    const measure = () => box.current && setFit(Math.max(4, (box.current.clientWidth - 2) / duration));
     measure();
     addEventListener("resize", measure);
     return () => removeEventListener("resize", measure);

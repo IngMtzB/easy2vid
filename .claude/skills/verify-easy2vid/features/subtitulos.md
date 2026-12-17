@@ -1,0 +1,37 @@
+# subtitulos
+
+A user reads the subtitles that came from the transcript, with the spoken word highlighted, and edits their text, times, position and look, for one subtitle or for all.
+
+## Sub-features
+
+- `subtitulos-palabra-activa` highlights the spoken word in the preview.
+- `subtitulos-texto` edits the text of one subtitle.
+- `subtitulos-tiempos` edits its start and end.
+- `subtitulos-posicion` places it at the top, middle or bottom with a fine adjustment.
+- `subtitulos-estilo` chooses one of three looks for all subtitles or for one.
+- `subtitulos-sincronia` keeps subtitles in sync when a cut is restored.
+
+## How to get to it (user POV)
+
+- Open the tab `Subtítulos` of the right panel, or choose a subtitle block in the row at the bottom of the `Línea de tiempo`.
+
+## Driving it with Playwright
+
+Preconditions:
+
+- The clip imported and transcribed, as in [transcripcion](./transcripcion.md). 27 subtitles are listed.
+
+- **Active word.** Play the preview and take screenshots: the word being said has another color or a filled background, and the next one takes it over.
+- **Pick.** Choose a subtitle in the list (`Subtítulo en 0:04.5: hoy te cuento tres cosas`). The preview jumps to it and `Subtítulo elegido` shows its fields.
+- **Text.** Write `TEXTO EDITADO AQUI` in `Texto del subtítulo` and leave the field (Tab). The preview shows the new text.
+- **Times.** Change `Inicio (s)` and `Final (s)`: the subtitle appears and disappears at the new moments.
+- **Position.** Choose `Centro` in the selected subtitle's group, then drag `Ajuste fino de la posición`: the text moves in the picture.
+- **Look.** In `Apariencia de todos los subtítulos` choose `Caja`, `Impacto` and `Limpio`: the three differ in the screenshot (white outlined, dark box with a green active word, big uppercase). In the selected subtitle's look choose a different one, and `Como todos` returns it to the common one.
+- **Sync.** With silences detected and the edit above in the preview, untick one silence cut earlier in the video: every subtitle moves later by exactly the restored length and still matches its audio.
+- **Stored.** `edit.json` has the text in `subtitles.groups[].words`, times in the original's clock and `style` only on the edited one.
+
+## Gotchas
+
+- Text and sliders save after a short pause or when the field loses focus.
+- A subtitle edited by hand is kept when the transcript is made again.
+- Subtitle times are the original's clock; the preview shows final time, which is shorter when cuts apply.

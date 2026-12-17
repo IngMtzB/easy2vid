@@ -30,18 +30,20 @@ const cut = (start: number, end: number, on = true): Cut => ({
 });
 const withSubs = (cuts: Cut[], g = group()): Edit => ({ ...base, cuts, subtitles: { ...base.subtitles, groups: [g] } });
 const subs = (edit: Edit) =>
-  [...compositionHtml(edit).matchAll(/<div id="s\d+"[^>]*data-start="([\d.]+)" data-duration="([\d.]+)"/g)].map((m) => [
-    Number(m[1]),
-    Number(m[2]),
-  ]);
+  [...compositionHtml(edit).matchAll(/<div id="s\d+" [^>]*data-start="([\d.]+)" data-duration="([\d.]+)"/g)].map(
+    (m) => [Number(m[1]), Number(m[2])],
+  );
 
 describe("subtítulos en la composición", () => {
   test("cada línea es HTML con sus palabras y una animación CSS por palabra, sin GSAP", () => {
     const html = compositionHtml(withSubs([]));
     expect(html).toMatch(/<div id="s0" class="clip sub sub-clean" data-start="10" data-duration="2"/);
-    expect(html).toContain('<span class="w" style="--at:0.5s;--len:0.7s">amigos</span>');
-    expect(html).toContain("@keyframes on");
-    expect(html).not.toMatch(/gsap|studio/i);
+    // La palabra activa es una copia de la línea que existe solo mientras se dice.
+    expect(html).toMatch(
+      /<div id="s0w1" [^>]*data-start="10.5" data-duration="0.7"[^>]*><p><span>hola<\/span> <span class="on">amigos<\/span> <span>míos<\/span><\/p>/,
+    );
+    expect(html.match(/id="s0w\d"/g)).toHaveLength(3);
+    expect(html).not.toMatch(/@keyframes|animation:|gsap|studio/i);
     expect(html).toMatch(/id="root"[^>]* data-no-timeline /);
   });
 
@@ -60,9 +62,9 @@ describe("subtítulos en la composición", () => {
   test("un corte dentro de la línea quita las palabras cortadas y junta las demás", () => {
     const edit = withSubs([cut(10.5, 11.2)]);
     const html = compositionHtml(edit);
-    expect(html).not.toContain(">amigos<");
-    expect(html).toContain(">hola<");
-    expect(html).toContain(">míos<");
+    expect(html).not.toContain("amigos");
+    expect(html).toContain("<p>hola míos</p>");
+    expect(html.match(/id="s0w\d"/g)).toHaveLength(2);
     expect(subs(edit)).toEqual([[10, 1.3]]);
   });
 

@@ -136,7 +136,7 @@ describe("importar", () => {
     });
     expect(json(await call("GET", `/api/videos/${id}/edit`))).toEqual(edit);
     expect(json(await call("GET", `/api/projects/${project}/videos`))).toEqual([
-      { id, edit, jobs: [], exported: false },
+      { id, edit, jobs: [], exported: false, exportedRevision: null },
     ]);
 
     const original = readFileSync(FIXTURE);

@@ -20,6 +20,13 @@ export function outputFps(sourceFps: number): string {
 
 const attr = escapeHtml;
 const sec = (n: number) => String(Math.round(n * 10000) / 10000);
+/** De qué lado sobra imagen al cubrir el cuadro con el video: la persona mueve el recorte a lo largo de ese eje. */
+export function freeAxis({ source, format }: Pick<Edit, "source" | "format">): "x" | "y" | null {
+  const { width, height } = OUTPUT_SIZE[format];
+  const [out, src] = [width / height, source.width / source.height];
+  return Math.abs(out - src) < 0.01 ? null : src > out ? "x" : "y";
+}
+
 /** Un clic en cada unión de dos tramos se evita con una caída y subida de volumen muy cortas. */
 const FADE = 0.012;
 
@@ -47,7 +54,7 @@ export function compositionHtml(edit: Edit): string {
 <style>
 body { margin: 0; background: #000; }
 #root { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: #000; }
-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }${subtitlesCss(width, height)}</style>
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: ${sec(edit.crop * 100)}% ${sec(edit.crop * 100)}%; }${subtitlesCss(width, height)}</style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-width="${width}" data-height="${height}" data-duration="${sec(duration)}" data-fps="${outputFps(source.fps)}">

@@ -6,9 +6,10 @@ import { createInterface } from "node:readline";
 import { compositionHtml } from "../shared/composition.ts";
 import { AppError } from "./errors.ts";
 import { FFMPEG, FFPROBE, HYPERFRAMES_BIN } from "./media.ts";
-import { readEdit, renameRetrying } from "./store.ts";
+import { readEdit, renameRetrying, writeJson } from "./store.ts";
 
 export const EXPORT_FILE = "export.mp4";
+export const EXPORT_INFO = "export.json";
 
 export async function exportVideo(
   home: string,
@@ -17,7 +18,8 @@ export async function exportVideo(
   signal: AbortSignal,
 ): Promise<void> {
   if (!existsSync(FFMPEG) || !existsSync(FFPROBE)) throw new AppError("tool_missing", "FFmpeg is not available");
-  await writeFile(join(dir, "index.html"), compositionHtml(await readEdit(dir)));
+  const edit = await readEdit(dir);
+  await writeFile(join(dir, "index.html"), compositionHtml(edit));
   const partial = join(dir, "export.partial.mp4");
   // HyperFrames trabaja con los cuadros del video en la carpeta temporal, y si lo detienen los deja ahí.
   const work = join(home, "tmp", "render");
@@ -26,6 +28,8 @@ export async function exportVideo(
   try {
     await render(home, work, dir, partial, onProgress, signal);
     await renameRetrying(partial, join(dir, EXPORT_FILE));
+    // Para avisar si el MP4 listo es de una versión anterior de la edición.
+    await writeJson(join(dir, EXPORT_INFO), { revision: edit.revision });
   } finally {
     await removePartials(dir);
     await rm(work, { recursive: true, force: true, maxRetries: 5 });

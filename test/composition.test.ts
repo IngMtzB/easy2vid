@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { newEdit } from "../server/model.ts";
 import type { Cut, Edit } from "../shared/api.ts";
-import { compositionHtml, outputFps } from "../shared/composition.ts";
+import { compositionHtml, freeAxis, outputFps } from "../shared/composition.ts";
 
 const edit: Edit = newEdit(
   { file: "original.mp4", name: "clip.mp4", duration: 12.5, width: 720, height: 1280, fps: 30 },
@@ -76,4 +76,17 @@ test("la velocidad de salida es la estándar más cercana", () => {
     "60",
     "24000/1001",
   ]);
+});
+
+test("el recorte se mueve a lo largo del eje libre y el formato cubre el cuadro", () => {
+  const tall = compositionHtml({ ...edit, format: "16:9", crop: 0.25 });
+  expect(tall).toContain("object-fit: cover; object-position: 25% 25%");
+  expect(tall).toContain('data-width="1920" data-height="1080"');
+  expect(compositionHtml(edit)).toContain("object-position: 50% 50%");
+});
+
+test("freeAxis dice por dónde sobra imagen", () => {
+  expect(freeAxis({ source: edit.source, format: "16:9" })).toBe("y"); // vertical dentro de un cuadro horizontal
+  expect(freeAxis({ source: edit.source, format: "9:16" })).toBeNull();
+  expect(freeAxis({ source: { ...edit.source, width: 1920, height: 1080 }, format: "9:16" })).toBe("x");
 });

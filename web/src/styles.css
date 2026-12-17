@@ -371,6 +371,15 @@ output,
   grid-column: 1 / -1;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 textarea,
 select {
   color: inherit;
@@ -404,7 +413,8 @@ textarea {
 }
 .tabs button {
   min-height: 34px;
-  padding: 0 10px;
+  padding: 0 7px;
+  font-size: 13px;
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
