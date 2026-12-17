@@ -11,35 +11,76 @@ export const FOUND_MIN = 0.2;
 const FLOOR_DB = -90;
 
 /**
- * El umbral se saca del propio audio: entre el piso de ruido (percentil 10) y el habla (percentil 90),
- * y nunca por encima de la media menos 5 dB. Un celular con media de -30 dB y pausas visibles solo a -35 da -35.
+ * El umbral se saca del propio audio: el corte de Otsu entre los dos grupos de niveles (pausa y habla) en un
+ * histograma de 1 dB, y nunca por encima de la media menos 5 dB. Con ruido de fondo que sube y baja (viento) el
+ * percentil 10 caía demasiado bajo y no encontraba las pausas; Otsu se coloca donde de verdad se separan los grupos.
  */
 export function pickThreshold(levels: number[]): number {
-  const sorted = levels.map((l) => Math.max(l, FLOOR_DB)).sort((a, b) => a - b);
-  if (sorted.length === 0) return -40;
-  const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? FLOOR_DB;
-  const [floor, speech] = [at(0.1), at(0.9)];
-  const mean = 10 * Math.log10(sorted.reduce((sum, l) => sum + 10 ** (l / 10), 0) / sorted.length);
-  return Math.min(floor + 0.3 * (speech - floor), mean - 5);
+  if (levels.length === 0) return -40;
+  const values = levels.map((l) => Math.max(l, FLOOR_DB));
+  const bins = new Array<number>(FLOOR_DB * -1 + 1).fill(0);
+  for (const l of values)
+    bins[Math.min(bins.length - 1, Math.round(-l))] = (bins[Math.min(bins.length - 1, Math.round(-l))] ?? 0) + 1;
+  // bins[i] cuenta el nivel -i dB; se recorre de más bajo a más alto.
+  const ordered = [...bins].reverse(); // índice j = nivel (j - 90) dB
+  const total = values.length;
+  const sum = ordered.reduce((s, n, j) => s + n * (j - 90), 0);
+  let [below, weight, best, at] = [0, 0, -1, -40];
+  for (let j = 0; j < ordered.length - 1; j++) {
+    const n = ordered[j] ?? 0;
+    below += n;
+    weight += n * (j - 90);
+    if (below === 0 || below === total) continue;
+    const [m1, m2] = [weight / below, (sum - weight) / (total - below)];
+    const between = below * (total - below) * (m1 - m2) ** 2;
+    if (between > best) [best, at] = [between, j - 90 + 0.5];
+  }
+  const mean = 10 * Math.log10(values.reduce((s, l) => s + 10 ** (l / 10), 0) / total);
+  // A mitad de camino entre el ruido de las pausas y el corte: las colas suaves de una palabra no cuentan como pausa.
+  const quiet = values.filter((l) => l < at);
+  const floor = quiet.reduce((s, l) => s + l, 0) / (quiet.length || 1);
+  return Math.min(floor + 0.5 * (at - floor), mean - 5);
 }
 
 export function parseLevels(stdout: string): number[] {
   return [...stdout.matchAll(/RMS_level=(-?[\d.]+|-inf)/g)].map((m) => (m[1] === "-inf" ? FLOOR_DB : Number(m[1])));
 }
 
-export function parseSilences(stderr: string, duration: number): Range[] {
-  const found: Range[] = [];
-  let start: number | null = null;
-  for (const line of stderr.split(/\r?\n/)) {
-    const begin = line.match(/silence_start: (-?[\d.]+)/);
-    const end = line.match(/silence_end: ([\d.]+)/);
-    if (begin) start = Math.max(0, Number(begin[1]));
-    else if (end && start !== null) {
-      found.push({ start, end: Number(end[1]) });
-      start = null;
+export const FRAME = 0.01; // lo que dura cada nivel medido (160 muestras a 16 kHz)
+/** Un tramo ruidoso así de corto, a menos de este margen sobre el umbral, es ruido de fondo y no parte del habla. */
+const BLIP_FRAMES = 10;
+const BLIP_DB = 8;
+
+/**
+ * Pausas a partir de los niveles medidos: tramos bajo el umbral. El ruido de fondo sube y baja alrededor del umbral,
+ * así que un salto de hasta 0,1 s que no llega a +8 dB no parte la pausa (silencedetect sí la partía).
+ */
+export function silencesFromLevels(levels: number[], threshold: number, duration: number): Range[] {
+  const quiet = levels.map((l) => l < threshold);
+  for (let i = 0; i < quiet.length; ) {
+    if (quiet[i]) {
+      i++;
+      continue;
     }
+    let j = i;
+    while (j < quiet.length && !quiet[j]) j++;
+    const bump = levels.slice(i, j).every((l) => l < threshold + BLIP_DB);
+    if (i > 0 && j < quiet.length && j - i <= BLIP_FRAMES && bump) for (let k = i; k < j; k++) quiet[k] = true;
+    i = j;
   }
-  if (start !== null && duration > start) found.push({ start, end: duration }); // la pausa llega hasta el final
+  const found: Range[] = [];
+  for (let i = 0; i < quiet.length; ) {
+    if (!quiet[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < quiet.length && quiet[j]) j++;
+    const [start, end] = [i * FRAME, Math.min(duration, j * FRAME)];
+    if (end - start >= FOUND_MIN - 1e-6)
+      found.push({ start: Math.round(start * 1e4) / 1e4, end: Math.round(end * 1e4) / 1e4 });
+    i = j;
+  }
   return found;
 }
 
@@ -60,19 +101,15 @@ export async function detectSilences(file: string, duration: number, signal: Abo
       file,
       "-vn",
       "-af",
-      "aresample=16000,asetnsamples=n=800:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+      "aresample=16000,asetnsamples=n=160:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
       "-f",
       "null",
       "-",
     ],
     signal,
   );
-  const threshold = pickThreshold(parseLevels(levelsRun.stdout));
-  const { stderr } = await ffmpeg(
-    ["-i", file, "-vn", "-af", `silencedetect=noise=${threshold.toFixed(1)}dB:d=${FOUND_MIN}`, "-f", "null", "-"],
-    signal,
-  );
-  return parseSilences(stderr, duration);
+  const levels = parseLevels(levelsRun.stdout);
+  return silencesFromLevels(levels, pickThreshold(levels), duration);
 }
 
 const seconds = (language: Language, s: number) => s.toLocaleString(language, { maximumFractionDigits: 1 });

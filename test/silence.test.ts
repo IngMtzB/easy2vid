@@ -1,6 +1,21 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
-import { detectSilences, parseLevels, parseSilences, pickThreshold, silenceCuts } from "../server/silence.ts";
+import { FFMPEG } from "../server/media.ts";
+import {
+  detectSilences,
+  FRAME,
+  parseLevels,
+  pickThreshold,
+  silenceCuts,
+  silencesFromLevels,
+} from "../server/silence.ts";
 import { FIXTURE, TRUTH } from "./harness.ts";
+
+const run = promisify(execFile);
 
 describe("umbral relativo a la grabación", () => {
   const recording = (speech: number, floor: number, share: number) =>
@@ -26,17 +41,21 @@ describe("umbral relativo a la grabación", () => {
   });
 });
 
-describe("parseSilences", () => {
-  test("lee inicios y finales, y cierra la pausa que llega al final del archivo", () => {
-    const log = [
-      "[silencedetect @ 0x1] silence_start: 2.136",
-      "[silencedetect @ 0x1] silence_end: 2.736 | silence_duration: 0.6",
-      "[silencedetect @ 0x1] silence_start: 36.5",
-    ].join("\n");
-    expect(parseSilences(log, 37.667)).toEqual([
-      { start: 2.136, end: 2.736 },
-      { start: 36.5, end: 37.667 },
+describe("silencesFromLevels", () => {
+  // Segundos de un nivel, en cuadros de medida.
+  const s = (seconds: number, level: number) => Array<number>(Math.round(seconds / FRAME)).fill(level);
+  test("tramos bajo el umbral con su tiempo, y la pausa que llega al final", () => {
+    const levels = [...s(0.5, -25), ...s(0.4, -45), ...s(0.2, -25), ...s(0.3, -45)];
+    expect(silencesFromLevels(levels, -35, 1.4)).toEqual([
+      { start: 0.5, end: 0.9 },
+      { start: 1.1, end: 1.4 },
     ]);
+  });
+  test("un salto corto de ruido no parte una pausa, pero una palabra sí", () => {
+    expect(silencesFromLevels([...s(0.4, -45), ...s(0.05, -33), ...s(0.4, -45)], -35, 0.85)).toEqual([
+      { start: 0, end: 0.85 },
+    ]);
+    expect(silencesFromLevels([...s(0.4, -45), ...s(0.05, -20), ...s(0.4, -45)], -35, 0.85)).toHaveLength(2);
   });
 });
 
@@ -72,4 +91,42 @@ test("detecta en el audio del clip sintético las pausas reales, con sus tiempos
   // Nada de lo largo que se detecte cae sobre el habla.
   for (const f of found.filter((f) => f.end - f.start >= 0.5))
     expect(truth.some((real) => f.start >= real.start - 0.15 && f.end <= real.end + 0.15)).toBe(true);
+}, 60_000);
+
+test("con ruido de fondo que sube y baja (celular al aire libre, media -30 dB) halla las pausas y no corta palabras", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2v-ruido-"));
+  const noisy = join(dir, "ruido.wav");
+  // La voz del clip sintético a -6 dB más ruido rosa que sube y baja como el viento.
+  await run(FFMPEG, [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    FIXTURE,
+    "-f",
+    "lavfi",
+    "-i",
+    "anoisesrc=d=37.667:c=pink:a=0.015:r=16000",
+    "-filter_complex",
+    "[0:a]aresample=16000,volume=-6dB[s];[1:a]volume='1+0.4*sin(2*PI*0.35*t)':eval=frame[n];[s][n]amix=inputs=2:normalize=0[o]",
+    "-map",
+    "[o]",
+    "-c:a",
+    "pcm_s16le",
+    noisy,
+  ]);
+  try {
+    const found = await detectSilences(noisy, TRUTH.duration, new AbortController().signal);
+    const truth = TRUTH.segments.filter((s) => s.kind === "silence" && s.end - s.start >= 0.5);
+    const any = TRUTH.segments.filter((s) => s.kind === "silence");
+    for (const real of truth) {
+      const hit = found.find((f) => Math.abs(f.start - real.start) < 0.25 && Math.abs(f.end - real.end) < 0.25);
+      expect(hit, `pausa ${real.start}-${real.end}`).toBeDefined();
+    }
+    for (const f of found.filter((f) => f.end - f.start >= 0.5))
+      expect(any.some((real) => f.start >= real.start - 0.25 && f.end <= real.end + 0.25)).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }, 60_000);
