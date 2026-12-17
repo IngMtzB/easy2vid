@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+.claude/worktrees/
+.claude/minions/
+
+# Videos: solo se versiona el clip sintético
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.m4v
+*.avi
+!fixtures/*.mp4
+fixtures/.voces/

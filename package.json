@@ -1,0 +1,40 @@
+{
+  "name": "easy2vid",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Estudio de video local y de código abierto / Local open source video studio",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "@derhuerst/ffprobe-static": "^5.3.0",
+    "@fastify/static": "^11.0.0",
+    "@hyperframes/player": "^0.10.46",
+    "fastify": "^5.12.10",
+    "ffmpeg-static": "^5.3.0",
+    "hyperframes": "^0.10.46",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "dev": "node --watch-path=server --watch-path=shared server/main.ts --dev",
+    "build": "vite build",
+    "prestart": "vite build",
+    "start": "node server/main.ts",
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  }
+}
