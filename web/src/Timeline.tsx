@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Cut, Edit } from "../../shared/api.ts";
 import { activeCuts, type Kept } from "../../shared/timeline.ts";
+import { dropResult, MIN_CUT, moveEdge } from "./cutDrag.ts";
 import { clock, precise, useT } from "./i18n.ts";
 
-const MIN_CUT = 0.05;
 const STEP = 0.1;
 const TICKS = [0.5, 1, 2, 5, 10, 30, 60, 120, 300];
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -211,17 +211,16 @@ function Handle({
   pps: number;
   duration: number;
   setDraft: (d: { id: string; start: number; end: number } | null) => void;
-  onCommit: (id: string, range: { start: number; end: number }) => void;
+  onCommit: (id: string, range: { start: number; end: number }) => unknown;
 }) {
   const t = useT();
-  const origin = useRef<{ x: number; value: number } | null>(null);
+  const origin = useRef<{ x: number; value: number; from: { start: number; end: number } } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
   const value = cut[side];
   const [lo, hi] = side === "start" ? [0, cut.end - MIN_CUT] : [cut.start + MIN_CUT, duration];
-  const moved = (v: number) => {
-    const next = round(Math.min(hi, Math.max(lo, v)));
-    return side === "start" ? { start: next, end: cut.end } : { start: cut.start, end: next };
-  };
+  const moved = (v: number) => moveEdge(side, cut, v, duration);
+  const save = (range: { start: number; end: number }) =>
+    Promise.resolve(onCommit(cut.id, range)).finally(() => setDraft(null));
   useEffect(() => () => clearTimeout(idle.current), []);
 
   const onKey = (e: KeyboardEvent) => {
@@ -232,20 +231,23 @@ function Handle({
     setDraft({ id: cut.id, ...range });
     // Varias flechas seguidas son un solo cambio.
     clearTimeout(idle.current);
-    idle.current = setTimeout(() => {
-      onCommit(cut.id, range);
-      setDraft(null);
-    }, 500);
+    idle.current = setTimeout(() => void save(range), 500);
   };
   const onMove = (e: PointerEvent) => {
-    if (origin.current) setDraft({ id: cut.id, ...moved(origin.current.value + (e.clientX - origin.current.x) / pps) });
+    if (origin.current)
+      setDraft({
+        id: cut.id,
+        ...moveEdge(side, origin.current.from, origin.current.value + (e.clientX - origin.current.x) / pps, duration),
+      });
   };
   const onUp = (e: PointerEvent) => {
     if (!origin.current) return;
-    const range = moved(origin.current.value + (e.clientX - origin.current.x) / pps);
+    const { from, value: startValue, x } = origin.current;
     origin.current = null;
-    if (range.start !== cut.start || range.end !== cut.end) onCommit(cut.id, range);
-    setDraft(null);
+    // Contra el rango de antes de arrastrar: `cut` ya trae el borrador.
+    const range = dropResult(side, from, startValue, e.clientX - x, pps, duration);
+    if (range) void save(range);
+    else setDraft(null);
   };
 
   return (
@@ -264,7 +266,7 @@ function Handle({
       onPointerDown={(e) => {
         e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
-        origin.current = { x: e.clientX, value };
+        origin.current = { x: e.clientX, value, from: { start: cut.start, end: cut.end } };
       }}
       onPointerMove={onMove}
       onPointerUp={onUp}

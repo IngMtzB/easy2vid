@@ -91,11 +91,6 @@ function patchGroups(edit: Edit, input: NonNullable<EditPatch["groups"]>): Subti
                 }));
       }
       const style = item.style === undefined ? old.style : checkStyle(item.style);
-      words = words.map((w) => ({
-        ...w,
-        start: Math.min(Math.max(w.start, start), end),
-        end: Math.min(Math.max(w.end, start), end),
-      }));
       const changed =
         start !== old.start ||
         end !== old.end ||

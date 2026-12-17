@@ -29,22 +29,80 @@ const cut = (start: number, end: number, on = true): Cut => ({
   edited: true,
 });
 const withSubs = (cuts: Cut[], g = group()): Edit => ({ ...base, cuts, subtitles: { ...base.subtitles, groups: [g] } });
-const subs = (edit: Edit) =>
-  [...compositionHtml(edit).matchAll(/<div id="s\d+" [^>]*data-start="([\d.]+)" data-duration="([\d.]+)"/g)].map(
-    (m) => [Number(m[1]), Number(m[2])],
-  );
+const tiles = (edit: Edit) =>
+  [
+    ...compositionHtml(edit).matchAll(
+      /<div id="s(\d+)t\d+" [^>]*data-start="([\d.]+)" data-duration="([\d.]+)"[^>]*><p>(.*?)<\/p>/g,
+    ),
+  ].map((m) => ({ n: Number(m[1]), start: Number(m[2]), dur: Number(m[3]), html: m[4] as string }));
+/** Lo que ocupa cada línea: de dónde a dónde, uniendo sus piezas. */
+const subs = (edit: Edit) => {
+  const lines = new Map<number, [number, number]>();
+  for (const p of tiles(edit)) {
+    const [from, to] = lines.get(p.n) ?? [p.start, p.start];
+    lines.set(p.n, [Math.min(from, p.start), Math.max(to, p.start + p.dur)]);
+  }
+  return [...lines.values()].map(([from, to]) => [from, Math.round((to - from) * 1e4) / 1e4]);
+};
 
 describe("subtítulos en la composición", () => {
-  test("cada línea es HTML con sus palabras y una animación CSS por palabra, sin GSAP", () => {
+  test("cada línea son piezas seguidas, sin solaparse, con una palabra encendida; sin animaciones ni GSAP", () => {
     const html = compositionHtml(withSubs([]));
-    expect(html).toMatch(/<div id="s0" class="clip sub sub-clean" data-start="10" data-duration="2"/);
-    // La palabra activa es una copia de la línea que existe solo mientras se dice.
-    expect(html).toMatch(
-      /<div id="s0w1" [^>]*data-start="10.5" data-duration="0.7"[^>]*><p><span>hola<\/span> <span class="on">amigos<\/span> <span>míos<\/span><\/p>/,
-    );
-    expect(html.match(/id="s0w\d"/g)).toHaveLength(3);
+    const parts = tiles(withSubs([]));
+    expect(parts.map((p) => [p.start, p.dur])).toEqual([
+      [10, 0.5],
+      [10.5, 0.7],
+      [11.2, 0.8],
+    ]);
+    expect(parts.map((p) => p.html)).toEqual([
+      '<span class="on">hola</span> <span>amigos</span> <span>míos</span>',
+      '<span>hola</span> <span class="on">amigos</span> <span>míos</span>',
+      '<span>hola</span> <span>amigos</span> <span class="on">míos</span>',
+    ]);
     expect(html).not.toMatch(/@keyframes|animation:|gsap|studio/i);
+    expect(html).not.toMatch(/scale\(|\.hl /);
     expect(html).toMatch(/id="root"[^>]* data-no-timeline /);
+  });
+
+  test("la palabra sigue encendida hasta que empieza la siguiente, salvo en una pausa de verdad", () => {
+    const g = group({
+      end: 13,
+      words: [
+        { text: "uno", start: 10, end: 10.3 },
+        { text: "dos", start: 10.4, end: 10.7 }, // hueco de 0,1 s: sigue encendida
+        { text: "tres", start: 11.5, end: 12 }, // hueco de 0,8 s: se apaga y la línea queda simple
+      ],
+    });
+    const parts = tiles(withSubs([], g));
+    expect(parts.map((p) => [p.start, Math.round(p.dur * 100) / 100, p.html.includes("on")])).toEqual([
+      [10, 0.4, true],
+      [10.4, 0.3, true],
+      [10.7, 0.8, false],
+      [11.5, 0.5, true],
+      [12, 1, false],
+    ]);
+    for (const [i, p] of parts.entries())
+      if (i)
+        expect(p.start).toBeCloseTo(
+          (parts[i - 1] as { start: number; dur: number }).start + (parts[i - 1] as { dur: number }).dur,
+          3,
+        );
+  });
+
+  test("mover el inicio o el final de la línea no destruye sus palabras: la línea se ve y al volver sale igual", () => {
+    const original = JSON.stringify(tiles(withSubs([])));
+    for (const [start, end] of [
+      [11.9, 12],
+      [10, 10.05],
+      [10, 12],
+    ] as const) {
+      const moved = withSubs([], group({ start, end }));
+      expect(subs(moved).length).toBe(1);
+      expect(subs(moved)[0]?.[0]).toBeCloseTo(start, 3);
+      expect(tiles(moved).every((p) => p.html.includes("hola") && p.html.includes("míos"))).toBe(true);
+      expect(tiles(moved).some((p) => p.html.includes("on"))).toBe(true);
+    }
+    expect(JSON.stringify(tiles(withSubs([], group({ start: 10, end: 12 }))))).toBe(original);
   });
 
   test("el tiempo de la línea sigue al audio: restaurar un corte no la desfasa", () => {
@@ -63,8 +121,8 @@ describe("subtítulos en la composición", () => {
     const edit = withSubs([cut(10.5, 11.2)]);
     const html = compositionHtml(edit);
     expect(html).not.toContain("amigos");
-    expect(html).toContain("<p>hola míos</p>");
-    expect(html.match(/id="s0w\d"/g)).toHaveLength(2);
+    expect(tiles(edit).every((p) => p.html.replace(/<[^>]+>/g, "") === "hola míos")).toBe(true);
+    expect(tiles(edit).filter((p) => p.html.includes("on"))).toHaveLength(2);
     expect(subs(edit)).toEqual([[10, 1.3]]);
   });
 
@@ -178,6 +236,26 @@ describe("editar subtítulos por la API", () => {
     const html = (await t.call("GET", `/api/videos/${v.id}/composition/`)).body.toString();
     expect(html).toContain("sub-pop");
     expect(html).toContain(">frase<");
+  });
+
+  test("la ventana pasa por encima de todas las palabras y vuelve: la línea se ve y las palabras no cambian", async () => {
+    const { v, first } = await setup();
+    const shown = async () => {
+      const html = (await t.call("GET", `/api/videos/${v.id}/composition/`)).body.toString();
+      const text = first.words.map((w) => w.text).join(" ");
+      return [...html.matchAll(/<p>(.*?)<\/p>/g)].some((m) => (m[1] ?? "").replace(/<[^>]+>/g, "") === text);
+    };
+    const last = first.words.at(-1) as { end: number };
+    for (const window of [
+      { start: last.end + 0.1, end: last.end + 1 }, // el inicio pasa de todas las palabras
+      { start: Math.max(0, first.start - 1), end: Math.max(0.1, first.words[0]?.start ?? 0) - 0.01 }, // el final antes de todas
+      { start: first.start, end: first.end },
+    ]) {
+      expect((await v.patchEdit({ groups: [{ id: first.id, ...window }] })).status).toBe(200);
+      const g = (await v.edit()).subtitles.groups.find((x) => x.id === first.id) as SubtitleGroup;
+      expect(g.words).toEqual(first.words);
+      expect(await shown()).toBe(true);
+    }
   });
 
   test("texto vacío o demasiado largo, ventana invertida: se rechazan", async () => {
