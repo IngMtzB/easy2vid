@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderId } from "../shared/api.ts";
-import { AppError } from "./errors.ts";
+import { AppError, BadAnswer } from "./errors.ts";
 import { runProgram } from "./program.ts";
 
 /** Una sola función: texto y esquema entran, JSON sale. Lo que se hace con él se valida aparte. */
@@ -22,7 +22,7 @@ export function extractJson(text: string): unknown {
     try {
       return JSON.parse(candidate);
     } catch {}
-  throw new AppError("provider_failed", "The answer is not JSON");
+  throw new BadAnswer("The answer is not JSON");
 }
 
 const asObject = (value: unknown): Record<string, unknown> =>

@@ -140,7 +140,7 @@ export function ProjectView({ projectId, health }: { projectId: string; health: 
         )}
       </aside>
       {video ? (
-        <VideoEditor key={video.id} video={video} project={project} />
+        <VideoEditor key={video.id} video={video} project={project} health={health} />
       ) : (
         <section className="stage stage-empty">
           <h2>{t.noVideos}</h2>

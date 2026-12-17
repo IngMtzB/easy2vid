@@ -1,17 +1,22 @@
 import { useState } from "react";
-import { CUT_TYPES, type CutType } from "../../shared/api.ts";
+import { CUT_TYPES, type CutType, type Health, type Project } from "../../shared/api.ts";
 import { finalDuration, type Kept, sourceToFinal } from "../../shared/timeline.ts";
 import { clock, precise, useT } from "./i18n.ts";
 import { JobNote } from "./JobNote.tsx";
+import { PROVIDER_NAMES } from "./ProjectSettings.tsx";
 import { isActive, type VideoState } from "./useVideo.ts";
 
 export function CutsPanel({
   state,
   kept,
+  project,
+  health,
   onSeek,
 }: {
   state: VideoState;
   kept: Kept[];
+  project: Project;
+  health: Health | null;
   onSeek: (finalTime: number) => void;
 }) {
   const t = useT();
@@ -52,9 +57,25 @@ export function CutsPanel({
           onCommit={(margin) => state.patch({ silence: { margin } })}
         />
       </div>
-      <button type="button" disabled={busy} onClick={() => state.start("cuts", ["silence"])}>
-        {t.detectSilences}
-      </button>
+      <div className="row">
+        <button type="button" disabled={busy} onClick={() => state.start("cuts", ["silence"])}>
+          {t.detectSilences}
+        </button>
+        <button
+          type="button"
+          disabled={busy || edit.words.length === 0}
+          aria-describedby="agent-hint"
+          onClick={() => state.start("cuts", ["agent"])}
+        >
+          {t.askAgent}
+        </button>
+      </div>
+      <p className="muted" id="agent-hint">
+        {t.agentHint(PROVIDER_NAMES[project.provider])}
+        {health &&
+          !health.tools[project.provider].available &&
+          ` ${t.programMissing(PROVIDER_NAMES[project.provider])}`}
+      </p>
       <JobNote job={jobs.cuts} />
       {total === 0 ? (
         <div className="empty">

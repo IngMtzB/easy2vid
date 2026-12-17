@@ -5,7 +5,7 @@ import { ErrorNote } from "./ErrorNote.tsx";
 import { type ErrorKey, useT } from "./i18n.ts";
 
 const PROVIDERS: ProviderId[] = ["claude", "gemini"];
-const NAMES: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini" };
+export const PROVIDER_NAMES: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini" };
 
 export function ProjectSettings({
   project,
@@ -59,12 +59,12 @@ export function ProjectSettings({
           <select value={provider} onChange={(e) => edit(setProvider)(e.target.value as ProviderId)}>
             {PROVIDERS.map((id) => (
               <option key={id} value={id}>
-                {NAMES[id]}
+                {PROVIDER_NAMES[id]}
               </option>
             ))}
           </select>
         </label>
-        {missing && <p className="muted">{t.programMissing(NAMES[provider])}</p>}
+        {missing && <p className="muted">{t.programMissing(PROVIDER_NAMES[provider])}</p>}
         <label>
           {t.glossary}
           <textarea

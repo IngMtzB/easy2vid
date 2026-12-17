@@ -77,6 +77,9 @@ const es = {
   cutTypeSwitch: (type: string, n: number) => `${type} (${n})`,
   goToCut: (from: string) => `Ir al corte en ${from}`,
   cutsList: "Cortes",
+  askAgent: "Buscar con el agente",
+  agentHint: (name: string) =>
+    `Busca tomas repetidas, muletillas y partes flojas. Solo el texto de la transcripción sale de tu computadora, hacia ${name}; el video no.`,
   source: "Original",
   duration: "Duración",
   size: "Medidas",
@@ -190,6 +193,9 @@ const en: Messages = {
   cutTypeSwitch: (type, n) => `${type} (${n})`,
   goToCut: (from) => `Go to the cut at ${from}`,
   cutsList: "Cuts",
+  askAgent: "Find with the agent",
+  agentHint: (name) =>
+    `Looks for repeated takes, fillers and weak parts. Only the transcript text leaves your computer, to ${name}; the video does not.`,
   source: "Original",
   duration: "Duration",
   size: "Size",

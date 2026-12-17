@@ -7,9 +7,8 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { expect } from "vitest";
 import { buildApp } from "../server/app.ts";
-import type { Provider } from "../server/providers.ts";
 import type { Deps } from "../server/run.ts";
-import type { Edit, Job, ProviderId } from "../shared/api.ts";
+import type { Edit, Job } from "../shared/api.ts";
 
 export const FIXTURE = "fixtures/sintetico.mp4";
 /** La transcripción real de whisper (small, es) del clip sintético, guardada para no depender de él. */
@@ -25,10 +24,6 @@ export const fixedTranscriber: Deps["transcribe"] = async (_file, _language, onP
   onProgress(0.5, "transcribing");
   return TRANSCRIPT;
 };
-export const fixedProvider = (answer: unknown | (() => unknown), id: ProviderId = "claude"): Provider => ({
-  id,
-  run: async () => (typeof answer === "function" ? (answer as () => unknown)() : answer),
-});
 
 type Response = { status: number; headers: IncomingMessage["headers"]; body: Buffer };
 

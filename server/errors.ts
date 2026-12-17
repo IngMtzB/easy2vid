@@ -24,3 +24,10 @@ export class AppError extends Error {
     this.statusCode = STATUS[code] ?? 400;
   }
 }
+
+/** La respuesta del agente llegó, pero no sirve. Es lo único por lo que se le pide corregirse. */
+export class BadAnswer extends AppError {
+  constructor(message: string) {
+    super("provider_failed", message);
+  }
+}

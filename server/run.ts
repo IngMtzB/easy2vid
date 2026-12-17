@@ -1,7 +1,9 @@
 import { join } from "node:path";
-import type { Job, ProviderId, Word } from "../shared/api.ts";
+import { AGENT_TYPES, type Job, type ProviderId, type Word } from "../shared/api.ts";
+import { askAgent, proposalsToCuts } from "./agent.ts";
 import { mergeDetected } from "./cuts.ts";
 import type { Edits } from "./edits.ts";
+import { AppError } from "./errors.ts";
 import { exportVideo } from "./export.ts";
 import { applyGlossary } from "./glossary.ts";
 import type { Progress } from "./jobs.ts";
@@ -34,6 +36,21 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
           cuts: mergeDetected(edit.cuts, silenceCuts(silence, project.language), ["silence"]),
         };
       });
+    }
+
+    if (job.type === "cuts" && job.methods?.includes("agent")) {
+      const edit = await readEdit(dir);
+      if (edit.words.length === 0) throw new AppError("no_transcript", "Transcribe the video first");
+      onProgress(0.5, "agent");
+      // El agente nunca toca nada: solo propone, y aquí se valida y se aplica.
+      const proposals = await askAgent(deps.provider(project.provider), edit.words, project.language, signal);
+      const silences =
+        edit.silence.found ?? (await detectSilences(join(dir, edit.source.file), edit.source.duration, signal));
+      const cuts = proposalsToCuts(proposals, edit.words, silences);
+      await edits.update(dir, null, (current) => ({
+        ...current,
+        cuts: mergeDetected(current.cuts, cuts, [...AGENT_TYPES]),
+      }));
     }
 
     if (job.type === "transcribe") {

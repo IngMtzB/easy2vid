@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import type { Project, Video } from "../../shared/api.ts";
+import type { Health, Project, Video } from "../../shared/api.ts";
 import { editKept, finalToSource } from "../../shared/timeline.ts";
 import { CutsPanel } from "./CutsPanel.tsx";
 import { ErrorNote } from "./ErrorNote.tsx";
@@ -13,7 +13,7 @@ import { isActive, useVideo } from "./useVideo.ts";
 type Tab = "transcript" | "cuts" | "export";
 
 /** Lo que se ve de un video: la barra de acciones, la vista previa y el panel de lo seleccionado. */
-export function VideoEditor({ video }: { video: Video; project: Project }) {
+export function VideoEditor({ video, project, health }: { video: Video; project: Project; health: Health | null }) {
   const t = useT();
   const state = useVideo(video);
   const preview = useRef<PreviewHandle>(null);
@@ -67,7 +67,15 @@ export function VideoEditor({ video }: { video: Video; project: Project }) {
               onSeek={(to) => preview.current?.seek(to)}
             />
           )}
-          {tab === "cuts" && <CutsPanel state={state} kept={kept} onSeek={(to) => preview.current?.seek(to)} />}
+          {tab === "cuts" && (
+            <CutsPanel
+              state={state}
+              kept={kept}
+              project={project}
+              health={health}
+              onSeek={(to) => preview.current?.seek(to)}
+            />
+          )}
           {tab === "export" && <ExportPanel videoId={video.id} state={state} />}
         </div>
       </aside>
