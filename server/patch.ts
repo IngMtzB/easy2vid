@@ -9,6 +9,7 @@ import {
   type SubtitleStyle,
 } from "../shared/api.ts";
 
+import { mergeRanges } from "../shared/timeline.ts";
 import { mergeDetected } from "./cuts.ts";
 import { AppError } from "./errors.ts";
 import { silenceCuts, silenceReason } from "./silence.ts";
@@ -138,11 +139,20 @@ export function applyPatch(current: Edit, patch: EditPatch, language: Language):
     // Las pausas ya están medidas: cambiar el margen no necesita volver a oír el audio.
     if (edit.silence.found) edit.cuts = mergeDetected(edit.cuts, silenceCuts(edit.silence, language), ["silence"]);
   }
-  if (patch.groups) edit.subtitles.groups = patchGroups(edit, patch.groups);
+  if (patch.groups) {
+    const next = patchGroups(edit, patch.groups);
+    // Lo que ya no está en la lista lo quitó la persona: se guarda su tiempo para que no vuelva.
+    const gone = edit.subtitles.groups.filter((g) => !next.some((n) => n.id === g.id));
+    edit.subtitles.removed = mergeRanges([
+      ...edit.subtitles.removed,
+      ...gone.map(({ start, end }) => ({ start, end })),
+    ]);
+    edit.subtitles.groups = next;
+  }
   if (patch.subtitleStyle) edit.subtitles.style = { ...edit.subtitles.style, ...checkStyle(patch.subtitleStyle) };
   if (patch.format !== undefined)
     edit.format = patch.format === "9:16" || patch.format === "16:9" ? patch.format : bad("unknown format");
   if (patch.crop !== undefined) edit.crop = num(patch.crop, 0, 1, "crop");
   // Las líneas siguen a los cortes: lo que queda se reparte de nuevo, y restaurar un corte devuelve sus palabras.
-  return patch.cuts || patch.cutTypes || patch.silence ? regroup(edit, current) : edit;
+  return patch.cuts || patch.cutTypes || patch.silence ? regroup(edit) : edit;
 }

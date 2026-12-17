@@ -1,4 +1,4 @@
-import { AGENT_TYPES, type Cut, type Language, type Word } from "../shared/api.ts";
+import { AGENT_TYPES, type Cut, type Language, type Range, type Word } from "../shared/api.ts";
 import { BadAnswer } from "./errors.ts";
 import type { Provider } from "./providers.ts";
 import { newId } from "./store.ts";
@@ -112,14 +112,18 @@ export async function askAgent(
  * a pausas cercanas (llegó a dejar fuera la última palabra ni a comerse una que no se pidió). Solo si whisper solapa la
  * palabra vecina, el borde queda en medio del solape.
  */
-export function proposalsToCuts(proposals: Proposal[], words: Word[]): Cut[] {
+export function proposalsToCuts(proposals: Proposal[], words: Word[], silences: Range[] = []): Cut[] {
   const index = new Map(words.map((w, i) => [w.id, i]));
   return proposals.map(({ type, fromWord, toWord, reason }) => {
     const [from, to] = [index.get(fromWord) as number, index.get(toWord) as number];
     const [first, last] = [words[from] as Word, words[to] as Word];
     const [before, after] = [words[from - 1], words[to + 1]];
     const start = before && before.end > first.start ? (before.end + first.start) / 2 : first.start;
-    const end = after && after.start < last.end ? (after.start + last.end) / 2 : last.end;
+    let end = after && after.start < last.end ? (after.start + last.end) / 2 : last.end;
+    // Whisper estira la última palabra sobre la pausa que le sigue y llega a pisar la toma que se conserva: una pausa
+    // medida que cae dentro de esa cola no se habla, así que el corte termina en su borde.
+    const pause = silences.find((p) => p.start > last.start && p.start < end && p.end < end);
+    if (pause) end = pause.end;
     return {
       id: newId(),
       type,

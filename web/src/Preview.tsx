@@ -69,6 +69,7 @@ export function Preview({
 
   const load = () => {
     setStale(false);
+    swapping.current = null; // un reintento carga esa revisión de nuevo
     if (live.current.revision !== live.current.shown) setPending(live.current.revision);
   };
   // Varias ediciones seguidas: solo importa la última; la que cargaba se descarta.
@@ -109,7 +110,11 @@ export function Preview({
       // Sigue sonando el viejo hasta que el nuevo suena: el corte es el tiempo de arrancar, no el de cargar.
       next.seek(target(), { keepPlaying: false });
       await until(() => showsFrame(next, target()), 1000);
-      next.play();
+      try {
+        await next.play();
+      } catch {
+        // el navegador no lo dejó: el botón dirá la verdad (en pausa) más abajo
+      }
       await until(() => !next.paused, 1500);
       if (!stillMine()) return;
       if (old) old.muted = true;
@@ -124,6 +129,7 @@ export function Preview({
   /** El nuevo no cargó: el viejo se queda, y se dice que ya no es lo último. */
   const failStandby = (revision: number) => {
     if (live.current.revision !== revision) return;
+    swapping.current = null;
     setPending(null);
     setStale(true);
   };

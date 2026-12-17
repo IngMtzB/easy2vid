@@ -87,7 +87,12 @@ export interface Edit {
     /** Pausas medidas en el audio (siempre desde 0,2 s). null si aún no se detectan. */
     found: Range[] | null;
   };
-  subtitles: { style: SubtitleStyle; groups: SubtitleGroup[] };
+  subtitles: {
+    style: SubtitleStyle;
+    groups: SubtitleGroup[];
+    /** Lo que la persona quitó (reloj del original): no vuelve aunque cambien los cortes o se transcriba de nuevo. */
+    removed: Range[];
+  };
 }
 
 export interface Project {

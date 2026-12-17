@@ -17,7 +17,7 @@ const FLOOR_DB = -90;
  */
 export function pickThreshold(levels: number[]): number {
   if (levels.length === 0) return -40;
-  const values = levels.map((l) => Math.max(l, FLOOR_DB));
+  const values = levels.map((l) => Math.min(0, Math.max(l, FLOOR_DB))); // por encima de 0 dB (recortes) no cabe en el histograma
   const bins = new Array<number>(FLOOR_DB * -1 + 1).fill(0);
   for (const l of values)
     bins[Math.min(bins.length - 1, Math.round(-l))] = (bins[Math.min(bins.length - 1, Math.round(-l))] ?? 0) + 1;

@@ -52,7 +52,8 @@ export function ExportPanel({ videoId, state }: { videoId: string; state: VideoS
                 disabled={active}
                 onChange={() => {
                   setPicked(f);
-                  state.patch({ format: f });
+                  // Si no se pudo guardar, vuelve al que está guardado.
+                  void state.patch({ format: f }).then((saved) => saved || setPicked(format));
                 }}
               />
               {t.formatNames[f]}

@@ -163,6 +163,25 @@ let input = ""; process.stdin.on("data", (d) => (input += d)).on("end", () => {
   });
 
   test.runIf(process.platform === "win32")(
+    "un programa en una carpeta con & ! ( ) corre; con % da un error que dice qué pasa",
+    async () => {
+      const run = (folder: string) =>
+        mkdir(join(dir, folder)).then(async () => {
+          await writeFile(join(dir, folder, "zzprog.cmd"), "@echo ok\r\n");
+          const old = process.env.PATH;
+          process.env.PATH = `${join(dir, folder)}${delimiter}${old}`;
+          try {
+            return await runProgram("zzprog", [], { cwd: dir, timeout: 5000, signal: new AbortController().signal });
+          } finally {
+            process.env.PATH = old;
+          }
+        });
+      expect((await run("a&b!(c)")).stdout.trim()).toBe("ok");
+      await expect(run("50%x")).rejects.toThrow(/% or a quote.*50%x/);
+    },
+  );
+
+  test.runIf(process.platform === "win32")(
     "un argumento con un carácter que cmd.exe interpretaría falla sin ejecutar nada",
     async () => {
       const before = await readFile(join(dir, "argv.json"), "utf8").catch(() => "");
@@ -301,7 +320,7 @@ describe("trabajo del agente sobre el clip sintético", () => {
       expect(loose?.end).toBe(TRANSCRIPT[7]?.end);
       expect(retake?.reason).toContain("repite");
       // La segunda toma, 12.257 a 16.186, queda entera.
-      expect(edit.cuts.every((c) => c.end <= 12.257 + 0.05 || c.start >= 16.186)).toBe(true); // whisper estira "de," 0,02 s
+      expect(edit.cuts.every((c) => c.end <= 12.257 + 0.01 || c.start >= 16.186)).toBe(true); // el borde de la pausa medida
       expect(edit.cuts.map((c) => c.type).sort()).toEqual(["filler", "loose", "retake"]);
       expect(edit.cuts.every((c) => c.on && c.reason)).toBe(true);
       expect(prompts.at(-1)).toContain("in Spanish");
@@ -388,6 +407,19 @@ describe("trabajo del agente sobre el clip sintético", () => {
 });
 
 describe("proposalsToCuts", () => {
+  test("una pausa medida dentro de la cola estirada de la última palabra marca dónde termina el corte", () => {
+    const stretched: Word[] = [
+      { id: "a", text: "a", start: 0, end: 1 },
+      { id: "b", text: "b", start: 1, end: 2.3 }, // whisper la estira sobre la pausa 1.4–2.2
+      { id: "c", text: "c", start: 2.3, end: 3 },
+    ];
+    const prop = [{ type: "retake" as const, fromWord: "a", toWord: "b", reason: "r" }];
+    expect(proposalsToCuts(prop, stretched, [{ start: 1.4, end: 2.2 }])[0]?.end).toBe(2.2);
+    expect(proposalsToCuts(prop, stretched, [])[0]?.end).toBe(2.3);
+    // una pausa lejos de la última palabra no cambia nada
+    expect(proposalsToCuts(prop, stretched, [{ start: 5, end: 6 }])[0]?.end).toBe(2.3);
+  });
+
   test("cubre exactamente de donde empieza la primera palabra pedida a donde acaba la última", () => {
     const [c] = proposalsToCuts([{ type: "loose", fromWord: "w1", toWord: "w2", reason: "r" }], words);
     expect(c).toMatchObject({ start: 1, end: 3, type: "loose", on: true, edited: false });

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { newEdit } from "../server/model.ts";
+import { migrateEdit, newEdit } from "../server/model.ts";
 import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
@@ -224,34 +224,62 @@ describe("líneas sobre lo que queda tras los cortes", () => {
     const original = lines(regroup(full));
     const off = regroup(cutting(3.5, 6));
     expect(lines(off).join(" ").split(" ").length).toBeLessThan(original.join(" ").split(" ").length);
-    const back = regroup(cutting(3.5, 6, false), off);
+    const back = regroup(cutting(3.5, 6, false));
     expect(lines(back)).toEqual(original);
   });
 
   test("las líneas editadas no se tocan y sus palabras no se repiten", () => {
     const first = regroup(full);
     const mine = { ...(first.subtitles.groups[3] as SubtitleGroup), edited: true };
-    const edit = regroup(
-      {
-        ...cutting(8, 9),
-        subtitles: { ...first.subtitles, groups: first.subtitles.groups.map((g) => (g.id === mine.id ? mine : g)) },
-      },
-      first,
-    );
+    const edit = regroup({
+      ...cutting(8, 9),
+      subtitles: { ...first.subtitles, groups: first.subtitles.groups.map((g) => (g.id === mine.id ? mine : g)) },
+    });
     expect(edit.subtitles.groups.find((g) => g.id === mine.id)).toEqual(mine);
     const start = mine.words[0]?.start;
     expect(edit.subtitles.groups.filter((g) => g.words.some((w) => w.start === start))).toHaveLength(1);
   });
 
-  test("una línea quitada a mano sigue quitada cuando cambian los cortes", () => {
+  test("una línea quitada a mano sigue quitada aunque cambien los cortes, se cubra con un corte que se apaga, o se transcriba de nuevo", () => {
     const first = regroup(full);
+    const [removed] = first.subtitles.groups.slice(5, 6) as SubtitleGroup[];
+    const gone = (removed as SubtitleGroup).words.map((w) => w.text).join(" ");
+    const range = { start: (removed as SubtitleGroup).start, end: (removed as SubtitleGroup).end };
     const without = {
       ...first,
-      subtitles: { ...first.subtitles, groups: first.subtitles.groups.filter((_, i) => i !== 5) },
+      subtitles: { ...first.subtitles, groups: first.subtitles.groups.filter((g) => g !== removed), removed: [range] },
     };
-    const gone = (first.subtitles.groups[5] as SubtitleGroup).words.map((w) => w.text).join(" ");
-    const after = regroup({ ...without, cuts: [cut(20, 21)] }, without);
-    expect(lines(after).join(" | ")).not.toContain(gone);
+    const covered = regroup({ ...without, cuts: [cut(range.start - 0.1, range.end + 0.1)] });
+    const uncovered = regroup({ ...covered, cuts: [{ ...cut(range.start - 0.1, range.end + 0.1), on: false }] });
+    const again = regroup({ ...uncovered, words: words.map((w, i) => ({ ...w, id: `n${i}` })) }); // otros ids
+    for (const edit of [regroup({ ...without, cuts: [cut(20, 21)] }), covered, uncovered, again])
+      expect(lines(edit).join(" | ")).not.toContain(gone);
+    // y con todas quitadas no vuelve ninguna
+    const none = { ...first, subtitles: { ...first.subtitles, groups: [], removed: [{ start: 0, end: 38 }] } };
+    expect(regroup({ ...none, cuts: [cut(20, 21)] }).subtitles.groups).toEqual([]);
+  });
+
+  test("la ventana de una línea editada es exactamente la que se puso; la automática llega hasta su última palabra", () => {
+    const end = (edit: Edit) => Math.max(...tiles(edit).map((p) => p.start + p.dur));
+    expect(end(withSubs([], group({ edited: true, end: 10.3 })))).toBeCloseTo(10.3, 3);
+    expect(end(withSubs([], group({ edited: true, end: 14 })))).toBeCloseTo(14, 3);
+    expect(end(withSubs([], group({ edited: false, end: 10.3 })))).toBeCloseTo(12, 3);
+  });
+
+  test("las piezas no se solapan aunque las palabras tengan duración cero o se pisen", () => {
+    const g = group({
+      words: [
+        { text: "a", start: 10, end: 10 },
+        { text: "b", start: 10, end: 10.6 },
+        { text: "c", start: 10.3, end: 10.4 },
+        { text: "d", start: 11, end: 11.5 },
+      ],
+    });
+    const parts = tiles(withSubs([], g));
+    for (const [i, p] of parts.entries()) {
+      const prev = parts[i - 1];
+      if (prev) expect(p.start).toBeGreaterThanOrEqual(prev.start + prev.dur - 1e-3);
+    }
   });
 });
 
@@ -306,7 +334,7 @@ describe("una palabra dentro de una pausa medida", () => {
     const off = make("silence", false);
     expect(grouped(off)).toBe(grouped(on));
     expect(
-      regroup({ ...off, cutTypes: { ...off.cutTypes, silence: true } }, off).subtitles.groups.map((g) =>
+      regroup({ ...off, cutTypes: { ...off.cutTypes, silence: true } }).subtitles.groups.map((g) =>
         g.words.map((w) => w.text),
       ),
     ).toEqual(on.subtitles.groups.map((g) => g.words.map((w) => w.text)));
@@ -396,6 +424,44 @@ describe("editar subtítulos por la API", () => {
     for (const change of [{ text: " " }, { text: "x".repeat(301) }, { start: 5, end: 4 }, { end: 9999 }])
       expect((await v.patchEdit({ groups: [{ id: first.id, ...change }] })).status).toBe(400);
     expect(await v.edit()).toEqual(edit);
+  });
+
+  test("quitar todas las líneas: no vuelven al cambiar un corte, correr el trabajo de cortes ni transcribir de nuevo", async () => {
+    const { v } = await setup();
+    expect((await v.patchEdit({ groups: [] })).status).toBe(200);
+    expect((await v.edit()).subtitles.removed.length).toBeGreaterThan(0);
+    await v.patchEdit({ cuts: [{ type: "manual", start: 20, end: 21, on: true, reason: "r" }] });
+    expect((await v.edit()).subtitles.groups).toEqual([]);
+    await v.job("cuts", { methods: ["silence"] });
+    expect((await v.edit()).subtitles.groups).toEqual([]);
+    await v.job("transcribe");
+    expect((await v.edit()).subtitles.groups).toEqual([]);
+  });
+
+  test("deshacer devuelve la línea quitada y la marca a la vez", async () => {
+    const { v, edit, first } = await setup();
+    await v.patchEdit({ groups: edit.subtitles.groups.slice(1) });
+    expect((await v.edit()).subtitles.removed).toHaveLength(1);
+    expect((await t.call("POST", `/api/videos/${v.id}/undo`)).status).toBe(200);
+    const back = await v.edit();
+    expect(back.subtitles.removed).toEqual([]);
+    expect(back.subtitles.groups.map((g) => g.id)).toContain(first.id);
+    // sin la marca, un cambio de cortes no la vuelve a quitar ni a duplicar
+    await v.patchEdit({ cuts: [{ type: "manual", start: 20, end: 21, on: true, reason: "r" }] });
+    expect((await v.edit()).subtitles.groups.filter((g) => g.words[0]?.start === first.words[0]?.start)).toHaveLength(
+      1,
+    );
+  });
+
+  test("un edit.json anterior, sin lo quitado, se abre sin nada quitado", () => {
+    const { subtitles, ...rest } = base;
+    const migrated = migrateEdit({
+      ...rest,
+      version: 2,
+      subtitles: { style: base.subtitles.style, groups: [] },
+    } as never);
+    expect(migrated.subtitles.removed).toEqual([]);
+    expect(migrateEdit({ ...rest, version: 1 } as never).subtitles).toEqual(subtitles);
   });
 
   test("quitar una línea, y que transcribir de nuevo no pise una línea editada", async () => {

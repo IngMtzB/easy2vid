@@ -11,7 +11,7 @@ const blank = (): Omit<Edit, "version" | "revision" | "createdAt" | "source" | "
   cuts: [],
   cutTypes: { silence: true, retake: true, filler: true, loose: true, manual: true },
   silence: { ...DEFAULT_SILENCE, found: null },
-  subtitles: { style: { ...DEFAULT_SUBTITLE_STYLE }, groups: [] },
+  subtitles: { style: { ...DEFAULT_SUBTITLE_STYLE }, groups: [], removed: [] },
 });
 
 export function newEdit(source: Edit["source"], format: Edit["format"]): Edit {
@@ -22,7 +22,10 @@ export function newEdit(source: Edit["source"], format: Edit["format"]): Edit {
 export function migrateEdit(raw: Omit<Partial<Edit>, "version"> & { version?: number }): Edit {
   if (raw.version !== 1 && raw.version !== 2)
     throw new AppError("internal", `Unsupported edit.json version: ${raw.version}`);
-  return { ...blank(), ...raw, version: 2 } as Edit;
+  const base = blank();
+  // Los edit.json anteriores no traen lo quitado: se abren sin nada quitado.
+  const subtitles = { ...base.subtitles, ...raw.subtitles };
+  return { ...base, ...raw, subtitles, version: 2 } as Edit;
 }
 
 export function projectDefaults(raw: Partial<Project> & Pick<Project, "id" | "name" | "createdAt">): Project {

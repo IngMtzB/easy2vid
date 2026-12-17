@@ -126,27 +126,18 @@ const holds = (g: Range, w: Word) => w.start >= g.start - 1e-3 && w.start < g.en
 
 /**
  * Vuelve a repartir las líneas que la persona no tocó, sobre lo que queda tras los cortes que rigen. Las editadas no se
- * tocan, ni las palabras que cubren. Si se da `before`, las palabras que ya no tenían línea estando a la vista
- * (la persona la quitó) siguen sin ella.
+ * tocan, ni las palabras que cubren, ni las que la persona quitó (subtitles.removed, por tiempo: sobrevive a una
+ * transcripción nueva, que cambia los ids).
  */
-export function regroup(after: Edit, before?: Edit): Edit {
+export function regroup(after: Edit): Edit {
   const cuts = mergeRanges(activeCuts(after));
   const edited = after.subtitles.groups.filter((g) => g.edited);
-  const gone = new Set(
-    before && before.subtitles.groups.length > 0
-      ? before.words
-          .filter(
-            (w) =>
-              (!isCut(w, mergeRanges(activeCuts(before))) || silenceOnly(before)(w)) &&
-              !before.subtitles.groups.some((g) => holds(g, w)),
-          )
-          .map((w) => w.id)
-      : [],
-  );
+  const { removed } = after.subtitles;
   const free = silenceOnly(after);
   const rescued = new Set(after.words.filter((w) => isCut(w, cuts) && free(w)).map((w) => w.id));
   const usable = after.words.filter(
-    (w) => (!isCut(w, cuts) || rescued.has(w.id)) && !gone.has(w.id) && !edited.some((g) => holds(g, w)),
+    (w) =>
+      (!isCut(w, cuts) || rescued.has(w.id)) && !removed.some((r) => holds(r, w)) && !edited.some((g) => holds(g, w)),
   );
   const fresh = groupWords(usable, editKept(after), edited, rescued).map((g) => ({
     ...g,

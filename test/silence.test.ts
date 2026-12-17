@@ -33,6 +33,14 @@ describe("umbral relativo a la grabación", () => {
     expect(pickThreshold(recording(-14, -60, 0.8))).toBeLessThan(pickThreshold(recording(-30, -45, 0.8)));
   });
 
+  test("niveles por encima de 0 dB (audio recortado) no rompen el histograma", () => {
+    const clipped = [...recording(-24, -38, 0.5), 3, 6.5, 12];
+    const threshold = pickThreshold(clipped);
+    expect(Number.isFinite(threshold)).toBe(true);
+    expect(threshold).toBeGreaterThan(-38);
+    expect(threshold).toBeLessThan(-24);
+  });
+
   test("sin datos usa un valor razonable y el silencio digital cuenta como piso", () => {
     expect(pickThreshold([])).toBe(-40);
     expect(parseLevels("lavfi.astats.Overall.RMS_level=-inf\nlavfi.astats.Overall.RMS_level=-20.5")).toEqual([

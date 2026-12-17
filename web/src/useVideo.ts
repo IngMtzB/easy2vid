@@ -41,9 +41,11 @@ export function useVideo(video: Video) {
         setError(null);
         try {
           adopt(await run());
+          return true;
         } catch (e) {
           setError(errorCode(e));
           if (errorCode(e) === "revision_conflict") await reload();
+          return false; // quien llama puede deshacer lo que mostró de antemano
         }
       });
       queue.current = next;

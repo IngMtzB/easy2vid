@@ -60,7 +60,9 @@ export function subtitlesHtml(edit: Edit, kept: Kept[]): string {
         // Cayó entera en un corte: ya no se dice, salvo que sea de un silencio (queda en el audio más cercano).
         return free(w) ? [{ text: escapeHtml(w.text), from, to: from + RESCUED }] : [];
       });
-      const stop = Math.max(end, ...heard.map((w) => w.to));
+      // La ventana de una línea editada es la que se puso, más corta o más larga; la automática llega hasta que acaba su
+      // última palabra (también la rescatada de un silencio).
+      const stop = group.edited ? end : Math.max(end, ...heard.map((w) => w.to));
       const words = litWords(heard, at, stop);
       if (stop - at < MIN_SHOWN || words.length === 0) return "";
       const look = { ...style, ...group.style };
@@ -81,7 +83,7 @@ export function subtitlesHtml(edit: Edit, kept: Kept[]): string {
             ? Math.max(next.from, Math.min(w.to, from + RESCUED))
             : Math.max(w.to, from);
         tiles.push(tile(tiles.length, cursor, from), tile(tiles.length + 1, from, to, k));
-        cursor = to;
+        cursor = Math.max(cursor, to);
       });
       tiles.push(tile(tiles.length, cursor, stop));
       return tiles.filter(Boolean).join("\n");
