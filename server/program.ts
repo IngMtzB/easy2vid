@@ -17,6 +17,9 @@ export function findProgram(name: string): string | null {
   return null;
 }
 
+/** cmd.exe interpreta estos caracteres aunque el argumento vaya entre comillas con barras: no hay forma de escaparlos. */
+const UNSAFE = /[&|<>^%!\r\n\0]/;
+
 /** Argumento para cmd.exe. Solo se usa con textos fijos del programa: el texto de la persona va por stdin. */
 const quote = (arg: string) =>
   arg === "" || /[\s"&|<>^%()]/.test(arg) ? `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"` : arg;
@@ -45,6 +48,10 @@ export function runProgram(name: string, args: string[], { stdin = "", cwd, time
     const path = findProgram(name);
     if (!path) return reject(new AppError("provider_missing", `${name} is not installed or not in the PATH`));
     const shell = /\.(cmd|bat)$/i.test(path);
+    const unsafe = shell ? [path, ...args].find((a) => UNSAFE.test(a)) : undefined;
+    // Hoy los argumentos son fijos; si algún día entra uno con un carácter peligroso, que falle y no se ejecute.
+    if (unsafe !== undefined)
+      return reject(new AppError("provider_failed", `unsafe character in a command argument for ${name}`));
     const child = spawn(shell ? quote(path) : path, shell ? args.map(quote) : args, {
       cwd,
       shell,

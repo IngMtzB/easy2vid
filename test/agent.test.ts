@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { askAgent, buildPrompt, proposalsToCuts, validateAnswer } from "../server/agent.ts";
 import { AppError } from "../server/errors.ts";
+import { runProgram } from "../server/program.ts";
 import { cliProvider, extractJson, parseClaude, parseGemini } from "../server/providers.ts";
 import type { Word } from "../shared/api.ts";
 import { activeCuts, finalDuration, keptRanges } from "../shared/timeline.ts";
@@ -161,6 +162,18 @@ let input = ""; process.stdin.on("data", (d) => (input += d)).on("end", () => {
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
 
+  test.runIf(process.platform === "win32")(
+    "un argumento con un carácter que cmd.exe interpretaría falla sin ejecutar nada",
+    async () => {
+      const before = await readFile(join(dir, "argv.json"), "utf8").catch(() => "");
+      for (const bad of ["a&calc", "x|y", "a>b", "50%", "^", "a\nb"])
+        await expect(
+          runProgram("gemini", ["-p", bad], { cwd: dir, timeout: 5000, signal: new AbortController().signal }),
+        ).rejects.toMatchObject({ code: "provider_failed" });
+      expect(await readFile(join(dir, "argv.json"), "utf8").catch(() => "")).toBe(before);
+    },
+  );
+
   test("el texto de la persona va por stdin, nunca en los argumentos, y corre en una carpeta vacía ajena al proyecto", async () => {
     expect(await run("ok")).toEqual({ cuts: [] });
     expect(await readFile(join(dir, "stdin.txt"), "utf8")).toBe("TEXTO SECRETO DE LA PERSONA");
@@ -277,12 +290,18 @@ describe("trabajo del agente sobre el clip sintético", () => {
 
       const edit = await v.edit();
       const retake = edit.cuts.find((c) => c.type === "retake");
-      // La primera toma, 9.315 a 11.657 en el audio real, aunque whisper la ubicó corrida.
-      expect(retake?.start).toBeCloseTo(9.315, 1);
-      expect(retake?.end).toBeCloseTo(11.657, 1);
+      // La primera toma, 9.315 a 11.657 en el audio real. El corte son exactamente las palabras pedidas según whisper
+      // (que estira la primera sobre la pausa anterior): cubre la toma entera y no pasa a la segunda.
+      expect(retake?.start).toBeLessThanOrEqual(9.4);
+      expect(retake?.start).toBeGreaterThan(7.8);
+      expect(retake?.end).toBeGreaterThanOrEqual(11.6);
+      const loose = edit.cuts.find((c) => c.type === "loose");
+      // Pedidas hasta w7: ninguna palabra pedida queda fuera (llegó a oírse un "sí." suelto) y la siguiente no se toca.
+      expect(loose?.start).toBe(TRANSCRIPT[0]?.start);
+      expect(loose?.end).toBe(TRANSCRIPT[7]?.end);
       expect(retake?.reason).toContain("repite");
       // La segunda toma, 12.257 a 16.186, queda entera.
-      expect(edit.cuts.every((c) => c.end <= 12.257 || c.start >= 16.186)).toBe(true);
+      expect(edit.cuts.every((c) => c.end <= 12.257 + 0.05 || c.start >= 16.186)).toBe(true); // whisper estira "de," 0,02 s
       expect(edit.cuts.map((c) => c.type).sort()).toEqual(["filler", "loose", "retake"]);
       expect(edit.cuts.every((c) => c.on && c.reason)).toBe(true);
       expect(prompts.at(-1)).toContain("in Spanish");
@@ -369,17 +388,17 @@ describe("trabajo del agente sobre el clip sintético", () => {
 });
 
 describe("proposalsToCuts", () => {
-  test("sin pausas medidas usa los tiempos de las palabras", () => {
-    const [c] = proposalsToCuts([{ type: "loose", fromWord: "w1", toWord: "w2", reason: "r" }], words, []);
+  test("cubre exactamente de donde empieza la primera palabra pedida a donde acaba la última", () => {
+    const [c] = proposalsToCuts([{ type: "loose", fromWord: "w1", toWord: "w2", reason: "r" }], words);
     expect(c).toMatchObject({ start: 1, end: 3, type: "loose", on: true, edited: false });
   });
-  test("se ajusta al borde del habla de la pausa más cercana, y no a una lejana", () => {
-    const silences = [
-      { start: 0.9, end: 1.2 },
-      { start: 3.3, end: 3.8 },
-      { start: 30, end: 31 },
+  test("si whisper solapa a la palabra vecina, el borde queda en medio y no se come ni deja fuera ninguna", () => {
+    const overlapped: Word[] = [
+      { id: "a", text: "a", start: 0, end: 1.2 },
+      { id: "b", text: "b", start: 1, end: 2 },
+      { id: "c", text: "c", start: 1.9, end: 3 },
     ];
-    const [c] = proposalsToCuts([{ type: "retake", fromWord: "w1", toWord: "w2", reason: "r" }], words, silences);
-    expect([c?.start, c?.end]).toEqual([1.2, 3.3]);
+    const [c] = proposalsToCuts([{ type: "retake", fromWord: "b", toWord: "b", reason: "r" }], overlapped);
+    expect([c?.start, c?.end]).toEqual([1.1, 1.95]);
   });
 });

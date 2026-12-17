@@ -1,4 +1,4 @@
-import { AGENT_TYPES, type Cut, type Language, type Range, type Word } from "../shared/api.ts";
+import { AGENT_TYPES, type Cut, type Language, type Word } from "../shared/api.ts";
 import { BadAnswer } from "./errors.ts";
 import type { Provider } from "./providers.ts";
 import { newId } from "./store.ts";
@@ -107,23 +107,19 @@ export async function askAgent(
   }
 }
 
-const SNAP = 1.5;
-const nearest = (points: number[], to: number) =>
-  points.filter((p) => Math.abs(p - to) <= SNAP).sort((a, b) => Math.abs(a - to) - Math.abs(b - to))[0];
-
 /**
- * Whisper pone las palabras donde cree, a veces más de medio segundo corridas o estiradas sobre una pausa.
- * El corte arranca donde el habla empieza tras una pausa medida en el audio y termina donde el habla acaba.
+ * El corte cubre exactamente las palabras pedidas: de donde empieza la primera a donde acaba la última. No se ajusta
+ * a pausas cercanas (llegó a dejar fuera la última palabra ni a comerse una que no se pidió). Solo si whisper solapa la
+ * palabra vecina, el borde queda en medio del solape.
  */
-export function proposalsToCuts(proposals: Proposal[], words: Word[], silences: Range[]): Cut[] {
-  const byId = new Map(words.map((w) => [w.id, w]));
-  const onsets = silences.map((s) => s.end);
-  const offsets = silences.map((s) => s.start);
+export function proposalsToCuts(proposals: Proposal[], words: Word[]): Cut[] {
+  const index = new Map(words.map((w, i) => [w.id, i]));
   return proposals.map(({ type, fromWord, toWord, reason }) => {
-    const [first, last] = [byId.get(fromWord) as Word, byId.get(toWord) as Word];
-    let start = nearest(onsets, first.start) ?? first.start;
-    let end = nearest(offsets, last.end) ?? last.end;
-    if (end <= start) [start, end] = [first.start, last.end];
+    const [from, to] = [index.get(fromWord) as number, index.get(toWord) as number];
+    const [first, last] = [words[from] as Word, words[to] as Word];
+    const [before, after] = [words[from - 1], words[to + 1]];
+    const start = before && before.end > first.start ? (before.end + first.start) / 2 : first.start;
+    const end = after && after.start < last.end ? (after.start + last.end) / 2 : last.end;
     return {
       id: newId(),
       type,

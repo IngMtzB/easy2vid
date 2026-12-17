@@ -44,9 +44,7 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
       onProgress(0.5, "agent");
       // El agente nunca toca nada: solo propone, y aquí se valida y se aplica.
       const proposals = await askAgent(deps.provider(project.provider), edit.words, project.language, signal);
-      const silences =
-        edit.silence.found ?? (await detectSilences(join(dir, edit.source.file), edit.source.duration, signal));
-      const cuts = proposalsToCuts(proposals, edit.words, silences);
+      const cuts = proposalsToCuts(proposals, edit.words);
       await edits.update(dir, null, (current) => ({
         ...current,
         cuts: mergeDetected(current.cuts, cuts, [...AGENT_TYPES]),
