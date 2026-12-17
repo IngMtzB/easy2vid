@@ -21,7 +21,7 @@ Preconditions:
 - The clip imported and transcribed, as in [transcripcion](./transcripcion.md). `claude` or `gemini` installed and signed in; both are on the machine the skill was written on.
 
 - **Ask.** Choose `Buscar con el agente`. The bar says `Pidiéndole al agente las partes a cortar` and ends in a few seconds with Claude, about 15 s with Gemini.
-- **First take.** The list has a cut of type `Tomas repetidas` from about `0:09.3` to `0:11.7` and a reason in Spanish. The second take (12.3 to 16.2 s) is not cut. A `Partes flojas` cut covers `0:00.0` to about `0:02.1` (the question about recording).
+- **First take.** The list has a cut of type `Tomas repetidas` from the first word of the first take (whisper places it a bit early, over the pause before it, `0:08` to `0:09.3`) to about `0:11.7` and a reason in Spanish. The second take (12.3 to 16.2 s) is not cut. A `Partes flojas` cut covers `0:00.0` to about `0:02.8`: the whole question about recording, including the last `sí.` (the cut is exactly the words the agent named, never moved to a nearby pause).
 - **Switches.** `Tomas repetidas (1)` and `Partes flojas (1)` are checkboxes. Untick one and its cuts stop applying: the final duration grows by their length.
 - **Provider.** Change `Programa del agente` to the other one and ask again: the same retake appears.
 - **Missing program.** Make the program unavailable (start the instance with a `PATH` without it) and ask: an alert says `No se encontró el programa del agente. Instálalo, inicia sesión y vuelve a intentarlo.`, the cut list is the same as before, and `Deshacer` is not enabled by this attempt.

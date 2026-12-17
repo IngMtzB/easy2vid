@@ -18,6 +18,9 @@ export function ExportPanel({ videoId, state }: { videoId: string; state: VideoS
   const axis = freeAxis(edit);
   const stale = exported && state.exportedRevision !== null && state.exportedRevision < edit.revision;
 
+  // Se marca al instante; el servidor confirma después.
+  const [picked, setPicked] = useState(format);
+  useEffect(() => setPicked(format), [format]);
   const [crop, setCrop] = useState(edit.crop);
   useEffect(() => setCrop(edit.crop), [edit.crop]);
   const delayed = useDelayed((value: number) => state.patch({ crop: value }), 400);
@@ -45,9 +48,12 @@ export function ExportPanel({ videoId, state }: { videoId: string; state: VideoS
               <input
                 type="radio"
                 name="format"
-                checked={format === f}
+                checked={picked === f}
                 disabled={active}
-                onChange={() => state.patch({ format: f })}
+                onChange={() => {
+                  setPicked(f);
+                  state.patch({ format: f });
+                }}
               />
               {t.formatNames[f]}
             </label>

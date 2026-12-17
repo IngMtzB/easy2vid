@@ -81,7 +81,13 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
               : null
           }
         />
-        {Object.values(state.jobs).map((job) => job.type !== "export" && <JobNote key={job.id} job={job} />)}
+        {/* El avance y el error de un trabajo salen una sola vez: en su pestaña si está abierta, y si no, aquí. */}
+        {Object.values(state.jobs).map(
+          (job) =>
+            job.type !== "export" &&
+            !(job.type === "transcribe" && tab === "transcript") &&
+            !(job.type === "cuts" && tab === "cuts") && <JobNote key={job.id} job={job} />,
+        )}
       </div>
       <aside className="panel">
         <div role="tablist" aria-label={t.tabs} className="tabs">

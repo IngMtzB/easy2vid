@@ -38,33 +38,56 @@ export function Preview({
   handle: Ref<PreviewHandle>;
 }) {
   const t = useT();
-  const player = useRef<HyperframesPlayer>(null);
+  // Dos reproductores: el que se ve y el que carga la revisión nueva sin que se note. Cuando el nuevo está listo
+  // y en el mismo instante, se cambia (sin pantalla de carga ni parpadeo).
+  const players = useRef(new Map<number, HyperframesPlayer>());
+  const [shown, setShown] = useState(edit.revision);
+  const [pending, setPending] = useState<number | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
-  const resume = useRef(0);
+  const live = useRef({ shown, time, playing, duration: 0 });
   const duration = useMemo(() => finalDuration(editKept(edit)), [edit]);
+  live.current = { shown, time, playing, duration };
   const { fps } = edit.source;
+  const active = () => players.current.get(live.current.shown);
 
   const seek = (to: number) => {
     setTime(to);
     onTime(to);
-    player.current?.seek(to, { keepPlaying: true });
+    active()?.seek(to, { keepPlaying: true });
   };
   useImperativeHandle(handle, () => ({ seek }));
 
-  // Cada revisión es otra composición: se recarga y vuelve al mismo momento.
   useEffect(() => {
-    resume.current = time;
-    setState("loading");
-  }, [edit.revision]); // eslint-disable-line -- solo cuando cambia la revisión
+    if (edit.revision !== live.current.shown) setPending(edit.revision);
+  }, [edit.revision]);
 
-  const onReady = () => {
+  const swap = (revision: number) => {
+    const next = players.current.get(revision);
+    const now = live.current;
+    if (!next) return;
+    next.muted = muted;
+    next.seek(Math.min(now.time, now.duration), { keepPlaying: false });
+    // El tiempo de decodificar el cuadro; después se cambia de uno a otro y se sigue como iba.
+    setTimeout(() => {
+      if (live.current.playing) {
+        next.seek(Math.min(live.current.time, live.current.duration), { keepPlaying: false });
+        next.play();
+      }
+      players.current.get(live.current.shown)?.pause();
+      setShown(revision);
+      setPending((p) => (p === revision ? null : p));
+    }, 120);
+  };
+
+  const onReady = (revision: number) => {
+    const player = players.current.get(revision);
+    if (revision !== live.current.shown) return swap(revision);
     setState("ready");
-    if (resume.current > 0) player.current?.seek(Math.min(resume.current, duration), { keepPlaying: false });
     // Con un códec que no conoce (ProRes, a veces HEVC) el navegador no da error: suena, pero sin imagen.
-    const media = player.current?.iframeElement.contentDocument?.querySelector("video");
+    const media = player?.iframeElement.contentDocument?.querySelector("video");
     const check = () => {
       if (media?.error || (media && media.readyState >= media.HAVE_METADATA && !media.videoWidth)) setState("failed");
     };
@@ -73,26 +96,39 @@ export function Preview({
     media?.addEventListener("error", check);
   };
   const toggleMuted = () => {
-    if (player.current) player.current.muted = !muted;
+    for (const p of players.current.values()) p.muted = !muted;
     setMuted(!muted);
   };
 
   return (
     <section className="stage" aria-label={t.preview}>
       <div className="screen">
-        <hyperframes-player
-          ref={player}
-          src={`/api/videos/${videoId}/composition/?r=${edit.revision}`}
-          onready={onReady}
-          onplay={() => setPlaying(true)}
-          onpause={() => setPlaying(false)}
-          onended={() => setPlaying(false)}
-          onerror={() => setState("failed")}
-          ontimeupdate={(e) => {
-            setTime(e.detail.currentTime);
-            onTime(e.detail.currentTime);
-          }}
-        />
+        {[...new Set([shown, pending])]
+          .filter((r): r is number => r !== null)
+          .map((revision) => {
+            const mine = () => revision === live.current.shown;
+            return (
+              <hyperframes-player
+                key={revision}
+                ref={(el: HyperframesPlayer | null) => {
+                  if (el) players.current.set(revision, el);
+                  else players.current.delete(revision);
+                }}
+                className={revision === shown ? undefined : "standby"}
+                src={`/api/videos/${videoId}/composition/?r=${revision}`}
+                onready={() => onReady(revision)}
+                onplay={() => mine() && setPlaying(true)}
+                onpause={() => mine() && setPlaying(false)}
+                onended={() => mine() && setPlaying(false)}
+                onerror={() => mine() && setState("failed")}
+                ontimeupdate={(e) => {
+                  if (!mine()) return;
+                  setTime(e.detail.currentTime);
+                  onTime(e.detail.currentTime);
+                }}
+              />
+            );
+          })}
         {state === "loading" && (
           <p className="screen-note muted" role="status">
             {t.loading}
@@ -109,7 +145,7 @@ export function Preview({
         <button
           type="button"
           disabled={state !== "ready"}
-          onClick={() => (playing ? player.current?.pause() : player.current?.play())}
+          onClick={() => (playing ? active()?.pause() : active()?.play())}
         >
           {playing ? t.pause : t.play}
         </button>

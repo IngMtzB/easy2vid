@@ -30,5 +30,5 @@ Preconditions:
 ## Gotchas
 
 - The model download of the first run happens inside whisper and shows no percentage; the job sits at `Transcribiendo` for a while.
-- Whisper's word times drift on this clip (`Un` of the first take is at 8.09 s while the voice starts at 9.3 s). That is why cuts are snapped to the audio.
+- Whisper's word times drift on this clip (`Un` of the first take is at 8.09 s while the voice starts at 9.3 s). Silence cuts come from the audio, not from the word times; agent cuts use the words exactly as asked.
 - To prove the error path stop the network before the very first transcription on a fresh data folder: an alert says `No se pudo preparar whisper para transcribir...` and the edit does not change.

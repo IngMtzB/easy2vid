@@ -22,9 +22,9 @@ Preconditions:
 - The clip imported, transcribed and with `Detectar silencios` done, as in [cortes](./cortes.md).
 
 - **Ranges.** The legend lists `Se conserva` (solid), `Cortado` (hatched) and `Restaurado` (dotted outline). Each cut block is a button named like `Silencios 0:08.0 – 0:09.2, Cortado`.
-- **Restore.** Untick that cut in the tab `Cortes`: the block's name ends in `Restaurado`, the preview's total grows by its length, and the preview reloads on the same moment.
+- **Restore.** Untick that cut in the tab `Cortes`: the block's name ends in `Restaurado`, the preview's total grows by its length, and the preview comes back at the same moment, without a loading note (the new one loads behind the old one and replaces it).
 - **Edge by keyboard.** Select a cut block, focus the slider `Inicio del corte` and press `ArrowRight` three times: the value rises 0.3 s. Shift+Arrow moves 1 s. The change is saved half a second after the last key, and the cut list shows the new time.
-- **Edge by mouse.** Drag the edge handle (the slider `Final del corte`) with `browser_drag` or mouse down, move, mouse up: the end of the cut changes by the distance divided by the pixels per second.
+- **Edge by mouse.** Drag the edge handle (the slider `Final del corte`) with `browser_drag` or mouse down, move, mouse up: the end of the cut changes by the distance divided by the pixels per second and it is saved when you release (the cut list shows the new time, `Deshacer` is enabled). Dragging it back to where it started saves nothing.
 - **Manual cut.** Move the preview to 0:20 and choose `Cortar desde aquí`: a `Manuales` cut of 1 s starts there. Select it and `Quitar este corte` removes it.
 - **Undo.** Choose `Deshacer`: the last change is reverted in the cut list and the preview.
 - **Reload.** Run `location.reload()` through `browser_evaluate`. The cuts, the edge positions and the subtitles are the same and `Deshacer` is still enabled; it reverts one more change.

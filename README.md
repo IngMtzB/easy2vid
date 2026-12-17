@@ -5,12 +5,12 @@ Estudio de video que corre en tu computadora y se usa desde el navegador. Códig
 **Estado: primera entrega del modo grabado.** Con un video hablado, easy2vid arma una primera edición con cortes y subtítulos, y tú la corriges:
 
 - transcribe en tu computadora con whisper, por palabra, y respeta un glosario por proyecto (nombres propios, marcas);
-- corta los silencios medidos en el audio, con margen ajustable;
+- corta los silencios medidos en el audio (también con ruido de fondo), con margen ajustable;
 - busca tomas repetidas, muletillas y partes flojas con Claude o con Gemini (ver más abajo);
 - cada corte tiene su tipo, su motivo y su interruptor, y cada tipo tiene el suyo;
 - línea de tiempo con lo que se conserva, lo cortado y lo restaurado: arrastra o mueve con el teclado los bordes de un corte, restaura, corta a mano, deshaz (el historial sobrevive a recargar);
-- subtítulos editables (texto, tiempos, posición y una de tres apariencias, para todos o para uno), con la palabra que se dice resaltada;
-- exporta a MP4 de 1080x1920 (9:16) o 1920x1080 (16:9), con el encuadre que elijas, los cortes aplicados y los subtítulos quemados.
+- subtítulos editables (texto, tiempos, posición y una de tres apariencias, para todos o para uno), con la palabra que se dice resaltada; las líneas siguen los cortes y las pausas, y no terminan en una palabra colgada;
+- exporta a MP4 de 1080x1920 (9:16) o 1920x1080 (16:9), con el encuadre que elijas, los cortes aplicados y los subtítulos quemados (a 12 Mbps como máximo).
 
 Un solo botón, `Crear primera edición`, transcribe y corta; cada paso se puede repetir por separado. El archivo original nunca se modifica: todo vive en el `edit.json` de cada video, que guarda los tiempos del original y nunca los del resultado.
 
@@ -90,12 +90,12 @@ easy2vid is a local, open source video studio that you use from the browser.
 What works:
 
 - local word-level transcription with whisper, plus a per-project glossary (names and brands are spelled your way);
-- silence cuts measured from the audio, with an adjustable margin;
+- silence cuts measured from the audio (also with background noise), with an adjustable margin;
 - repeated takes, fillers and weak parts found by Claude or Gemini;
 - every cut has a type, a reason and a switch, and every type has its own switch;
 - a timeline with kept, cut and restored ranges, draggable (and keyboard-operable) edges, manual cuts and undo that survives a reload;
-- editable subtitles (text, times, position, one of three looks, for all or for one) with the spoken word highlighted;
-- MP4 export at 1080x1920 (9:16) or 1920x1080 (16:9) with the framing you choose, cuts applied and subtitles burned in.
+- editable subtitles (text, times, position, one of three looks, for all or for one) with the spoken word highlighted; lines follow the cuts and the pauses and never end on a dangling word;
+- MP4 export at 1080x1920 (9:16) or 1920x1080 (16:9) with the framing you choose, cuts applied and subtitles burned in (12 Mbps at most).
 
 One button, `Create first edit`, transcribes and cuts; each step can be repeated on its own.
 

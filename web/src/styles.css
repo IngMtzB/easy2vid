@@ -329,6 +329,10 @@ input[type="range"] {
   inset: 0;
   background: none;
 }
+.screen hyperframes-player.standby {
+  opacity: 0;
+  pointer-events: none;
+}
 .screen-note {
   position: absolute;
   inset: 0;
@@ -798,4 +802,13 @@ textarea {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* Con tres columnas la página no se desplaza: lo que sobra se desplaza dentro de su columna. */
+@media (min-width: 821px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
 }
