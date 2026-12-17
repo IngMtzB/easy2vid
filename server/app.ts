@@ -1,0 +1,164 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { ErrorCode, Video } from "../shared/api.ts";
+import { compositionHtml } from "../shared/composition.ts";
+import { AppError } from "./errors.ts";
+import { EXPORT_FILE, exportVideo } from "./export.ts";
+import { Jobs } from "./jobs.ts";
+import { health, importVideo, PLAYER_DIST } from "./media.ts";
+import { ID_PATTERN, readEdit, Store } from "./store.ts";
+
+const DIST = fileURLToPath(new URL("../dist", import.meta.url));
+const RUNTIME = "hyperframe.runtime.iife.js";
+
+// Nada de lo que muestra la app puede cargar recursos de internet.
+const CSP =
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; " +
+  "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+
+const id = { type: "string", pattern: ID_PATTERN };
+const params = (name: string) => ({ params: { type: "object", properties: { [name]: id } } });
+
+export async function buildApp(home: string, { dev = false } = {}): Promise<FastifyInstance> {
+  const store = new Store(home);
+  const jobs = new Jobs(async (videoId, onProgress, signal) =>
+    exportVideo(home, await store.videoDir(videoId), onProgress, signal),
+  );
+  const app = Fastify({ forceCloseConnections: true });
+  app.addHook("onClose", () => jobs.stop());
+
+  // Otra página abierta en el navegador no debe poder leer ni cambiar nada, ni apuntando su dominio a 127.0.0.1.
+  app.addHook("onRequest", async (req, reply) => {
+    const own = ["localhost", "127.0.0.1"].map((host) => new URL(`http://${host}:${req.socket.localPort}`));
+    if (!own.some((url) => url.host === req.headers.host)) throw new AppError("forbidden_host", "Host not allowed");
+    const { origin } = req.headers;
+    if (req.method !== "GET" && req.method !== "HEAD" && origin && !own.some((url) => url.origin === origin))
+      throw new AppError("forbidden_origin", "Origin not allowed");
+    reply.header("X-Content-Type-Options", "nosniff").header("Cross-Origin-Resource-Policy", "same-origin");
+    if (!dev) reply.header("Content-Security-Policy", CSP);
+  });
+
+  app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
+    const status = error.statusCode ?? 500;
+    let code: ErrorCode = status < 500 ? "invalid_request" : "internal";
+    if (error instanceof AppError) code = error.code;
+    else if (status >= 500 && !req.socket.destroyed) console.error(error); // una copia cancelada no es un fallo
+    reply.code(status).send({ error: { code, message: error.message } });
+  });
+
+  await app.register(fastifyStatic, { root: DIST, serve: !dev && existsSync(DIST) });
+  // El video llega como cuerpo crudo y pasa directo al disco.
+  app.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
+
+  app.get("/api/health", health);
+
+  app.get("/api/projects", () => store.listProjects());
+
+  app.post<{ Body: { name: string } }>(
+    "/api/projects",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["name"],
+          properties: { name: { type: "string", pattern: "\\S", maxLength: 80 } },
+        },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await store.createProject(req.body.name.trim())),
+  );
+
+  const toVideo = ({ id, dir, edit }: { id: string; dir: string; edit: Video["edit"] }): Video => ({
+    id,
+    edit,
+    job: jobs.latestFor(id),
+    exported: existsSync(join(dir, EXPORT_FILE)),
+  });
+
+  app.get<{ Params: { p: string } }>("/api/projects/:p/videos", { schema: params("p") }, async (req) =>
+    (await store.listVideos(req.params.p)).map(toVideo),
+  );
+
+  app.post<{ Params: { p: string }; Querystring: { name: string }; Body: Readable }>(
+    "/api/projects/:p/videos",
+    {
+      schema: {
+        ...params("p"),
+        querystring: {
+          type: "object",
+          required: ["name"],
+          properties: { name: { type: "string", minLength: 1, maxLength: 255 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      await store.listVideos(req.params.p); // 404 antes de recibir el archivo
+      const { id, edit } = await importVideo(store, req.params.p, req.query.name, req.body);
+      return reply.code(201).send({ id, edit, job: null, exported: false } satisfies Video);
+    },
+  );
+
+  type ByVideo = { Params: { v: string } };
+  const byVideo = { schema: params("v") };
+
+  app.get<ByVideo>("/api/videos/:v/edit", byVideo, async (req) => readEdit(await store.videoDir(req.params.v)));
+
+  app.get<ByVideo>("/api/videos/:v/composition/", byVideo, async (req, reply) => {
+    const html = compositionHtml(await readEdit(await store.videoDir(req.params.v)));
+    // Sin el runtime incluido, el reproductor lo bajaría de un CDN.
+    const runtime = `<script src="/api/${RUNTIME}"></script>\n</head>`;
+    return reply.type("text/html").header("Cache-Control", "no-store").send(html.replace("</head>", runtime));
+  });
+
+  app.get<{ Params: { v: string; file: string } }>("/api/videos/:v/composition/:file", byVideo, async (req, reply) => {
+    const dir = await store.videoDir(req.params.v);
+    const { file } = (await readEdit(dir)).source;
+    if (req.params.file !== file) throw new AppError("not_found", "File not found");
+    return reply.sendFile(file, dir);
+  });
+
+  app.get(`/api/${RUNTIME}`, (_req, reply) => reply.sendFile(RUNTIME, PLAYER_DIST));
+
+  app.post<ByVideo & { Body: { type: "export" } }>(
+    "/api/videos/:v/jobs",
+    {
+      schema: {
+        ...params("v"),
+        body: { type: "object", required: ["type"], properties: { type: { enum: ["export"] } } },
+      },
+    },
+    async (req, reply) => {
+      await store.videoDir(req.params.v);
+      return reply.code(202).send(jobs.start(req.params.v));
+    },
+  );
+
+  app.get<ByVideo>("/api/videos/:v/export.mp4", byVideo, async (req, reply) => {
+    const dir = await store.videoDir(req.params.v);
+    if (!existsSync(join(dir, EXPORT_FILE))) throw new AppError("not_found", "The video has not been exported");
+    return reply.sendFile(EXPORT_FILE, dir);
+  });
+
+  app.get<{ Params: { j: string } }>("/api/jobs/:j", { schema: params("j") }, async (req) => jobs.get(req.params.j));
+
+  const notFound = () => new AppError("not_found", "Not found");
+  if (dev) {
+    const { createServer } = await import("vite");
+    const vite = await createServer({ server: { middlewareMode: true, hmr: { server: app.server } } });
+    app.addHook("onClose", () => vite.close());
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith("/api/")) throw notFound();
+      reply.hijack();
+      vite.middlewares(req.raw, reply.raw);
+    });
+  } else {
+    app.setNotFoundHandler(() => {
+      throw notFound();
+    });
+  }
+  return app;
+}

@@ -1,0 +1,90 @@
+import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { compositionHtml } from "../shared/composition.ts";
+import { AppError } from "./errors.ts";
+import { FFMPEG, FFPROBE, HYPERFRAMES_BIN } from "./media.ts";
+import { readEdit, renameRetrying } from "./store.ts";
+
+export const EXPORT_FILE = "export.mp4";
+
+export async function exportVideo(
+  home: string,
+  dir: string,
+  onProgress: (progress: number) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!existsSync(FFMPEG) || !existsSync(FFPROBE)) throw new AppError("tool_missing", "FFmpeg is not available");
+  await writeFile(join(dir, "index.html"), compositionHtml(await readEdit(dir)));
+  const partial = join(dir, "export.partial.mp4");
+  // HyperFrames trabaja con los cuadros del video en la carpeta temporal, y si lo detienen los deja ahí.
+  const work = join(home, "tmp", "render");
+  await mkdir(work, { recursive: true });
+  await removePartials(dir); // de un cierre brusco anterior
+  try {
+    await render(home, work, dir, partial, onProgress, signal);
+    await renameRetrying(partial, join(dir, EXPORT_FILE));
+  } finally {
+    await removePartials(dir);
+    await rm(work, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** Incluye la carpeta .export.partial.* que HyperFrames deja si lo detienen a la mitad. */
+async function removePartials(dir: string): Promise<void> {
+  for (const name of await readdir(dir))
+    if (name.includes("export.partial")) await rm(join(dir, name), { recursive: true, force: true, maxRetries: 5 });
+}
+
+function render(
+  home: string,
+  work: string,
+  dir: string,
+  output: string,
+  onProgress: (p: number) => void,
+  signal: AbortSignal,
+) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const child = spawn(process.execPath, [HYPERFRAMES_BIN, "render", dir, "-o", output, "--no-best-effort"], {
+      cwd: dir,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        HYPERFRAMES_NO_TELEMETRY: "1",
+        DO_NOT_TRACK: "1",
+        HYPERFRAMES_NO_UPDATE_CHECK: "1",
+        HYPERFRAMES_FFMPEG_PATH: FFMPEG,
+        HYPERFRAMES_FFPROBE_PATH: FFPROBE,
+        TMPDIR: work,
+        TEMP: work,
+        TMP: work,
+        HYPERFRAMES_HISTORY_ROOT: join(home, "hyperframes"),
+      },
+    });
+    const log: string[] = [];
+    const onLine = (line: string) => {
+      const progress = line.match(/^@hf-progress .*"pct":([\d.]+)/);
+      if (progress) onProgress(Number(progress[1]) / 100);
+      else if (line.trim() && !line.includes("█") && log.push(line) > 30) log.shift();
+    };
+    createInterface(child.stdout).on("line", onLine);
+    createInterface(child.stderr).on("line", onLine);
+
+    // En Windows matar solo el proceso deja vivos los navegadores que abrió.
+    const stop = () =>
+      process.platform === "win32"
+        ? execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {})
+        : child.kill();
+    signal.addEventListener("abort", stop, { once: true });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      signal.removeEventListener("abort", stop);
+      if (code === 0) resolve();
+      else reject(new AppError("export_failed", log.join("\n") || `hyperframes exited with code ${code}`));
+    });
+  });
+}
