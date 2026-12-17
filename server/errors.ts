@@ -7,6 +7,11 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   disk_full: 507,
   tool_missing: 500,
   export_failed: 500,
+  revision_conflict: 409,
+  nothing_to_undo: 409,
+  whisper_unavailable: 500,
+  transcribe_failed: 500,
+  provider_failed: 502,
   internal: 500,
 };
 

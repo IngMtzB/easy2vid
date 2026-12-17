@@ -1,0 +1,30 @@
+import type { Edit, Project } from "../shared/api.ts";
+import { AppError } from "./errors.ts";
+
+export const DEFAULT_SILENCE = { minDuration: 0.5, margin: 0.15 };
+export const DEFAULT_SUBTITLE_STYLE = { preset: "clean", y: 0.78 } as const;
+
+/** Lo que edit.json no trae de un video recién importado. */
+const blank = (): Omit<Edit, "version" | "revision" | "createdAt" | "source" | "format"> => ({
+  crop: 0.5,
+  words: [],
+  cuts: [],
+  cutTypes: { silence: true, retake: true, filler: true, loose: true, manual: true },
+  silence: { ...DEFAULT_SILENCE, found: null },
+  subtitles: { style: { ...DEFAULT_SUBTITLE_STYLE }, groups: [] },
+});
+
+export function newEdit(source: Edit["source"], format: Edit["format"]): Edit {
+  return { version: 2, revision: 1, createdAt: new Date().toISOString(), source, format, ...blank() };
+}
+
+/** Abre el edit.json de la base (versión 1, sin palabras ni cortes) con valores por defecto. */
+export function migrateEdit(raw: Omit<Partial<Edit>, "version"> & { version?: number }): Edit {
+  if (raw.version !== 1 && raw.version !== 2)
+    throw new AppError("internal", `Unsupported edit.json version: ${raw.version}`);
+  return { ...blank(), ...raw, version: 2 } as Edit;
+}
+
+export function projectDefaults(raw: Partial<Project> & Pick<Project, "id" | "name" | "createdAt">): Project {
+  return { language: "es", glossary: [], provider: "claude", ...raw };
+}

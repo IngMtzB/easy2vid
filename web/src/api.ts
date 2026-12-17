@@ -1,4 +1,15 @@
-import type { ApiError, Health, Job, ProjectSummary, Video } from "../../shared/api.ts";
+import type {
+  ApiError,
+  CutMethod,
+  Edit,
+  EditPatch,
+  Health,
+  Job,
+  JobType,
+  Project,
+  ProjectSummary,
+  Video,
+} from "../../shared/api.ts";
 import type { ErrorKey } from "./i18n.ts";
 
 export class RequestError extends Error {
@@ -20,25 +31,48 @@ function failure(body: string): RequestError {
   }
 }
 
-async function request<T>(path: string, body?: object): Promise<T> {
-  const init = body && {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
+async function send(path: string, method: string, body?: object): Promise<Response> {
+  const init =
+    body === undefined && method === "GET"
+      ? undefined
+      : {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        };
   const response = await fetch(path, init).catch((cause) => {
     throw new RequestError("network", String(cause));
   });
   if (!response.ok) throw failure(await response.text());
-  return response.json();
+  return response;
+}
+
+const request = async <T>(path: string, body?: object, method = body ? "POST" : "GET"): Promise<T> =>
+  (await send(path, method, body)).json();
+
+export interface EditState {
+  edit: Edit;
+  /** Cuántos pasos se pueden deshacer. */
+  undoDepth: number;
+}
+async function editState(response: Promise<Response>): Promise<EditState> {
+  const r = await response;
+  return { edit: await r.json(), undoDepth: Number(r.headers.get("X-Undo-Depth")) || 0 };
 }
 
 export const api = {
   health: () => request<Health>("/api/health"),
   projects: () => request<ProjectSummary[]>("/api/projects"),
-  createProject: (name: string) => request<ProjectSummary>("/api/projects", { name }),
+  createProject: (name: string, settings: Partial<Pick<Project, "language">> = {}) =>
+    request<ProjectSummary>("/api/projects", { name, ...settings }),
+  updateProject: (id: string, changes: Partial<Omit<Project, "id" | "createdAt">>) =>
+    request<Project>(`/api/projects/${id}`, changes, "PATCH"),
   videos: (project: string) => request<Video[]>(`/api/projects/${project}/videos`),
-  startExport: (video: string) => request<Job>(`/api/videos/${video}/jobs`, { type: "export" }),
+  edit: (video: string) => editState(send(`/api/videos/${video}/edit`, "GET")),
+  patchEdit: (video: string, patch: EditPatch) => editState(send(`/api/videos/${video}/edit`, "PATCH", patch)),
+  undo: (video: string) => editState(send(`/api/videos/${video}/undo`, "POST", {})),
+  startJob: (video: string, type: JobType, methods?: CutMethod[]) =>
+    request<Job>(`/api/videos/${video}/jobs`, { type, ...(methods && { methods }) }),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
 };
 

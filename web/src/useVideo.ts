@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CutMethod, Edit, EditPatch, Job, JobType, Video } from "../../shared/api.ts";
+import { api, errorCode } from "./api.ts";
+import type { ErrorKey } from "./i18n.ts";
+
+const active = (job?: Job) => job?.status === "queued" || job?.status === "running";
+
+/** El estado vivo de un video: su edit.json con la revisión que se leyó, y sus trabajos. */
+export function useVideo(video: Video) {
+  const [edit, setEdit] = useState(video.edit);
+  const [undoDepth, setUndoDepth] = useState<number | null>(null);
+  const [error, setError] = useState<ErrorKey | null>(null);
+  const [jobs, setJobs] = useState<Partial<Record<JobType, Job>>>(() =>
+    Object.fromEntries(video.jobs.map((j) => [j.type, j])),
+  );
+  const current = useRef(edit);
+  current.current = edit;
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const adopt = useCallback((state: { edit: Edit; undoDepth: number }) => {
+    current.current = state.edit;
+    setEdit(state.edit);
+    setUndoDepth(state.undoDepth);
+  }, []);
+
+  const reload = useCallback(() => api.edit(video.id).then(adopt, (e) => setError(errorCode(e))), [video.id, adopt]);
+  useEffect(() => void reload(), [reload]);
+
+  /** Los cambios salen de uno en uno, cada uno con la revisión que dejó el anterior. */
+  const change = useCallback(
+    (run: () => Promise<{ edit: Edit; undoDepth: number }>) => {
+      const next = queue.current.then(async () => {
+        setError(null);
+        try {
+          adopt(await run());
+        } catch (e) {
+          setError(errorCode(e));
+          if (errorCode(e) === "revision_conflict") await reload();
+        }
+      });
+      queue.current = next;
+      return next;
+    },
+    [adopt, reload],
+  );
+  const patch = useCallback(
+    (changes: Omit<EditPatch, "revision">) =>
+      change(() => api.patchEdit(video.id, { ...changes, revision: current.current.revision })),
+    [change, video.id],
+  );
+  const undo = useCallback(() => change(() => api.undo(video.id)), [change, video.id]);
+
+  /** Sigue un trabajo hasta que termina. Al acabar uno que cambia la edición, la vuelve a leer. */
+  const track = useCallback(
+    async (first: Job): Promise<Job> => {
+      let job = first;
+      setJobs((all) => ({ ...all, [job.type]: job }));
+      while (active(job) && alive.current) {
+        await new Promise((r) => setTimeout(r, 700));
+        try {
+          job = await api.job(job.id);
+        } catch (e) {
+          setError(errorCode(e));
+          break;
+        }
+        setJobs((all) => ({ ...all, [job.type]: job }));
+      }
+      if (job.status === "done" && job.type !== "export" && alive.current) await reload();
+      return job;
+    },
+    [reload],
+  );
+  const start = useCallback(
+    async (type: JobType, methods?: CutMethod[]): Promise<Job | null> => {
+      setError(null);
+      try {
+        return await track(await api.startJob(video.id, type, methods));
+      } catch (e) {
+        setError(errorCode(e));
+        return null;
+      }
+    },
+    [track, video.id],
+  );
+  // Trabajos que seguían en marcha al abrir la página.
+  useEffect(() => {
+    for (const job of video.jobs) if (active(job)) void track(job);
+  }, [video.jobs, track]);
+
+  /** Todo en un clic: transcribe y luego corta. Si un paso falla, los siguientes no corren. */
+  const firstEdit = useCallback(async () => {
+    if ((await start("transcribe"))?.status === "done") await start("cuts", ["silence", "agent"]);
+  }, [start]);
+
+  return {
+    edit,
+    undoDepth,
+    error,
+    jobs,
+    patch,
+    undo,
+    start,
+    firstEdit,
+    exported: video.exported || jobs.export?.status === "done",
+  };
+}
+export type VideoState = ReturnType<typeof useVideo>;
+export const isActive = active;

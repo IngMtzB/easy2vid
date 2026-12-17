@@ -1,14 +1,12 @@
 import { expect, test } from "vitest";
+import { newEdit } from "../server/model.ts";
 import type { Edit } from "../shared/api.ts";
 import { compositionHtml, outputFps } from "../shared/composition.ts";
 
-const edit: Edit = {
-  version: 1,
-  revision: 1,
-  createdAt: "2026-01-01T00:00:00.000Z",
-  source: { file: "original.mp4", name: "clip.mp4", duration: 12.5, width: 720, height: 1280, fps: 30 },
-  format: "9:16",
-};
+const edit: Edit = newEdit(
+  { file: "original.mp4", name: "clip.mp4", duration: 12.5, width: 720, height: 1280, fps: 30 },
+  "9:16",
+);
 
 test("la composición dura lo mismo que el original y usa el tamaño del formato", () => {
   const html = compositionHtml(edit);

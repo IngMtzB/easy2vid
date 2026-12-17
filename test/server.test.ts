@@ -117,8 +117,8 @@ describe("importar", () => {
     const dir = join(home, "projects", project, "videos", id);
     const edit = JSON.parse(await readFile(join(dir, "edit.json"), "utf8"));
     const { duration } = JSON.parse(readFileSync("fixtures/sintetico.json", "utf8"));
-    expect(edit).toEqual({
-      version: 1,
+    expect(edit).toMatchObject({
+      version: 2,
       revision: 1,
       createdAt: expect.any(String),
       source: {
@@ -130,10 +130,13 @@ describe("importar", () => {
         fps: 30,
       },
       format: "9:16",
+      crop: 0.5,
+      words: [],
+      cuts: [],
     });
     expect(json(await call("GET", `/api/videos/${id}/edit`))).toEqual(edit);
     expect(json(await call("GET", `/api/projects/${project}/videos`))).toEqual([
-      { id, edit, job: null, exported: false },
+      { id, edit, jobs: [], exported: false },
     ]);
 
     const original = readFileSync(FIXTURE);
@@ -245,14 +248,14 @@ describe("Jobs", () => {
   test("corre un trabajo a la vez y un fallo no detiene la cola", async () => {
     const finish = new Map<string, (error?: Error) => void>();
     const jobs = new Jobs(
-      (video) =>
+      ({ videoId }) =>
         new Promise((resolve, reject) => {
-          finish.set(video, (error) => (error ? reject(error) : resolve()));
+          finish.set(videoId, (error) => (error ? reject(error) : resolve()));
         }),
     );
-    const a = jobs.start("a");
-    const b = jobs.start("b");
-    expect(jobs.start("a")).toBe(a);
+    const a = jobs.start("a", "export");
+    const b = jobs.start("b", "export");
+    expect(jobs.start("a", "export")).toBe(a);
     await expect.poll(() => a.status).toBe("running");
     expect(b.status).toBe("queued");
     finish.get("a")?.(Object.assign(new Error("boom")));
@@ -261,6 +264,6 @@ describe("Jobs", () => {
     finish.get("b")?.();
     await expect.poll(() => b.status).toBe("done");
     expect(b.progress).toBe(1);
-    expect(jobs.start("a")).not.toBe(a);
+    expect(jobs.start("a", "export")).not.toBe(a);
   });
 });

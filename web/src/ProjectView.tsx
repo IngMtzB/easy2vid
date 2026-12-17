@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Job, Video } from "../../shared/api.ts";
+import type { Health, Project, Video } from "../../shared/api.ts";
 import { api, errorCode, uploadVideo } from "./api.ts";
 import { ErrorNote } from "./ErrorNote.tsx";
-import { ExportPanel } from "./ExportPanel.tsx";
 import { clock, type ErrorKey, useT } from "./i18n.ts";
-import { Preview } from "./Preview.tsx";
+import { ProjectSettings } from "./ProjectSettings.tsx";
+import { VideoEditor } from "./VideoEditor.tsx";
 
 interface Upload {
   name: string;
@@ -12,9 +12,9 @@ interface Upload {
   abort: AbortController;
 }
 
-export function ProjectView({ projectId }: { projectId: string }) {
+export function ProjectView({ projectId, health }: { projectId: string; health: Health | null }) {
   const t = useT();
-  const [name, setName] = useState("");
+  const [project, setProject] = useState<Project | null>(null);
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<ErrorKey | null>(null);
@@ -27,7 +27,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
     setLoadError(null);
     try {
       const [projects, list] = await Promise.all([api.projects(), api.videos(projectId)]);
-      setName(projects.find((p) => p.id === projectId)?.name ?? "");
+      setProject(projects.find((p) => p.id === projectId) ?? null);
       setVideos(list);
     } catch (error) {
       setLoadError(errorCode(error));
@@ -39,8 +39,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     return () => uploading.current?.abort();
   }, [load]);
   useEffect(() => {
-    if (name) document.title = `${name} · easy2vid`;
-  }, [name]);
+    if (project) document.title = `${project.name} · easy2vid`;
+  }, [project]);
 
   const importFile = async (file: File) => {
     const abort = new AbortController();
@@ -59,19 +59,13 @@ export function ProjectView({ projectId }: { projectId: string }) {
     }
   };
 
-  const onJob = useCallback((job: Job) => {
-    const update = (v: Video) =>
-      v.id === job.videoId ? { ...v, job, exported: v.exported || job.status === "done" } : v;
-    setVideos((list) => list?.map(update) ?? null);
-  }, []);
-
   if (loadError)
     return (
       <main className="page">
         <ErrorNote code={loadError} onRetry={load} />
       </main>
     );
-  if (!videos)
+  if (!videos || !project)
     return (
       <main className="page">
         <p className="muted" role="status">
@@ -110,7 +104,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
         <a className="back" href="#/">
           {t.projects}
         </a>
-        <h1>{name}</h1>
+        <h1>{project.name}</h1>
+        <ProjectSettings project={project} health={health} onChange={setProject} />
         {video && importButton}
         {upload && (
           <div className="upload">
@@ -145,10 +140,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         )}
       </aside>
       {video ? (
-        <>
-          <Preview key={video.id} video={video} />
-          <ExportPanel key={`export-${video.id}`} video={video} onJob={onJob} />
-        </>
+        <VideoEditor key={video.id} video={video} project={project} />
       ) : (
         <section className="stage stage-empty">
           <h2>{t.noVideos}</h2>

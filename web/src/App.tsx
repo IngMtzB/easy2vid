@@ -49,7 +49,7 @@ export function App() {
           {t.toolMissing("FFmpeg")}
         </p>
       )}
-      {project ? <ProjectView key={project} projectId={project} /> : <ProjectList />}
+      {project ? <ProjectView key={project} projectId={project} health={health} /> : <ProjectList />}
     </LangContext>
   );
 }
