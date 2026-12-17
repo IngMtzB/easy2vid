@@ -8,10 +8,12 @@ import {
   type SubtitleGroup,
   type SubtitleStyle,
 } from "../shared/api.ts";
+
 import { mergeDetected } from "./cuts.ts";
 import { AppError } from "./errors.ts";
 import { silenceCuts } from "./silence.ts";
 import { newId } from "./store.ts";
+import { regroup } from "./subtitles.ts";
 
 const MAX_ITEMS = 5000;
 const MAX_TEXT = 300;
@@ -138,5 +140,6 @@ export function applyPatch(current: Edit, patch: EditPatch, language: Language):
   if (patch.format !== undefined)
     edit.format = patch.format === "9:16" || patch.format === "16:9" ? patch.format : bad("unknown format");
   if (patch.crop !== undefined) edit.crop = num(patch.crop, 0, 1, "crop");
-  return edit;
+  // Las líneas siguen a los cortes: lo que queda se reparte de nuevo, y restaurar un corte devuelve sus palabras.
+  return patch.cuts || patch.cutTypes || patch.silence ? regroup(edit, current) : edit;
 }

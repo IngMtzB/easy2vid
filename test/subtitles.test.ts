@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { newEdit } from "../server/model.ts";
-import { groupWords } from "../server/subtitles.ts";
+import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
 import { editKept, finalToSource } from "../shared/timeline.ts";
@@ -180,6 +180,80 @@ describe("agrupar palabras", () => {
   });
 });
 
+describe("líneas sobre lo que queda tras los cortes", () => {
+  const words = TRANSCRIPT.map((w, i) => ({ ...w, id: `w${i}` }));
+  const full = { ...base, source: { ...base.source, duration: 38 }, words };
+  const lines = (edit: Edit) => edit.subtitles.groups.map((g) => g.words.map((w) => w.text).join(" "));
+  const cutting = (start: number, end: number, on = true): Edit => ({ ...full, cuts: [{ ...cut(start, end), on }] });
+
+  test("ninguna línea cruza un corte ni queda a medias", () => {
+    const edit = regroup(cutting(3.5, 6));
+    const kept = editKept(edit);
+    for (const g of edit.subtitles.groups) {
+      const final = (s: number) => kept.find((k) => s >= k.start - 1e-6 && s <= k.end + 1e-6);
+      // La primera y la última palabra de la línea están en el mismo tramo que se conserva.
+      expect(final(g.words[0]?.start ?? 0)).toBe(final(g.words.at(-1)?.start ?? 0));
+    }
+    expect(lines(edit).join(" ")).not.toContain("tres cosas sobre los"); // lo cortado ya no está
+  });
+
+  test("una línea no termina con una palabra colgada si la frase sigue", () => {
+    const edit = regroup(full);
+    const hanging = /^(el|la|los|las|un|una|de|del|al|a|en|con|por|para|y|o|que|se)$/i;
+    const found = edit.subtitles.groups.flatMap((g, i) => {
+      const last = g.words.at(-1);
+      const next = edit.subtitles.groups[i + 1];
+      const close = next && next.start - (last?.end ?? 0) < 0.3 && g.words.length > 1;
+      return close && last && hanging.test(last.text) ? [last.text] : [];
+    });
+    expect(found).toEqual([]);
+  });
+
+  test("cada línea se queda en pantalla lo suficiente para leerla, salvo que lo siguiente ya empiece", () => {
+    const groups = regroup(full).subtitles.groups;
+    for (const [i, g] of groups.entries()) {
+      const next = groups[i + 1];
+      if (next && next.start - g.end < 0.01) continue;
+      if (g.end >= 37.6) continue;
+      expect(g.end - g.start).toBeGreaterThanOrEqual(0.7);
+    }
+  });
+
+  test("restaurar un corte devuelve sus palabras, y apagarlo otra vez las quita", () => {
+    const original = lines(regroup(full));
+    const off = regroup(cutting(3.5, 6));
+    expect(lines(off).join(" ").split(" ").length).toBeLessThan(original.join(" ").split(" ").length);
+    const back = regroup(cutting(3.5, 6, false), off);
+    expect(lines(back)).toEqual(original);
+  });
+
+  test("las líneas editadas no se tocan y sus palabras no se repiten", () => {
+    const first = regroup(full);
+    const mine = { ...(first.subtitles.groups[3] as SubtitleGroup), edited: true };
+    const edit = regroup(
+      {
+        ...cutting(8, 9),
+        subtitles: { ...first.subtitles, groups: first.subtitles.groups.map((g) => (g.id === mine.id ? mine : g)) },
+      },
+      first,
+    );
+    expect(edit.subtitles.groups.find((g) => g.id === mine.id)).toEqual(mine);
+    const start = mine.words[0]?.start;
+    expect(edit.subtitles.groups.filter((g) => g.words.some((w) => w.start === start))).toHaveLength(1);
+  });
+
+  test("una línea quitada a mano sigue quitada cuando cambian los cortes", () => {
+    const first = regroup(full);
+    const without = {
+      ...first,
+      subtitles: { ...first.subtitles, groups: first.subtitles.groups.filter((_, i) => i !== 5) },
+    };
+    const gone = (first.subtitles.groups[5] as SubtitleGroup).words.map((w) => w.text).join(" ");
+    const after = regroup({ ...without, cuts: [cut(20, 21)] }, without);
+    expect(lines(after).join(" | ")).not.toContain(gone);
+  });
+});
+
 describe("editar subtítulos por la API", () => {
   let t: Awaited<ReturnType<typeof startApp>>;
   beforeAll(async () => {
@@ -269,7 +343,7 @@ describe("editar subtítulos por la API", () => {
     const { v, edit, first } = await setup();
     const [, removed, ...others] = edit.subtitles.groups;
     expect(removed).toBeDefined();
-    await v.patchEdit({ groups: [{ ...first, text: "editada" }, ...others] });
+    expect((await v.patchEdit({ groups: [{ ...first, text: "editada" }, ...others] })).status).toBe(200);
     const mid = await v.edit();
     expect(mid.subtitles.groups).toHaveLength(edit.subtitles.groups.length - 1);
     await v.job("transcribe");

@@ -10,7 +10,7 @@ import type { Progress } from "./jobs.ts";
 import type { Provider } from "./providers.ts";
 import { detectSilences, silenceCuts } from "./silence.ts";
 import { readEdit, type Store } from "./store.ts";
-import { groupWords, mergeGroups } from "./subtitles.ts";
+import { regroup } from "./subtitles.ts";
 import type { Transcriber } from "./whisper.ts";
 
 /** Lo que se puede cambiar por otro igual en las pruebas: las dos cosas que usan red o un programa ajeno. */
@@ -30,11 +30,10 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
       const found = await detectSilences(join(dir, source.file), source.duration, signal);
       await edits.update(dir, null, (edit) => {
         const silence = { ...edit.silence, found };
-        return {
-          ...edit,
-          silence,
-          cuts: mergeDetected(edit.cuts, silenceCuts(silence, project.language), ["silence"]),
-        };
+        return regroup(
+          { ...edit, silence, cuts: mergeDetected(edit.cuts, silenceCuts(silence, project.language), ["silence"]) },
+          edit,
+        );
       });
     }
 
@@ -45,10 +44,9 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
       // El agente nunca toca nada: solo propone, y aquí se valida y se aplica.
       const proposals = await askAgent(deps.provider(project.provider), edit.words, project.language, signal);
       const cuts = proposalsToCuts(proposals, edit.words);
-      await edits.update(dir, null, (current) => ({
-        ...current,
-        cuts: mergeDetected(current.cuts, cuts, [...AGENT_TYPES]),
-      }));
+      await edits.update(dir, null, (current) =>
+        regroup({ ...current, cuts: mergeDetected(current.cuts, cuts, [...AGENT_TYPES]) }, current),
+      );
     }
 
     if (job.type === "transcribe") {
@@ -59,11 +57,7 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
         project.glossary,
       );
       // Sobre lo que haya ahora, no sobre lo que había al empezar: lo que la persona tocó mientras tanto se queda.
-      await edits.update(dir, null, (edit) => ({
-        ...edit,
-        words,
-        subtitles: { ...edit.subtitles, groups: mergeGroups(edit.subtitles.groups, groupWords(words)) },
-      }));
+      await edits.update(dir, null, (edit) => regroup({ ...edit, words }));
     }
   };
 }
