@@ -1,10 +1,12 @@
 import { join } from "node:path";
 import type { Job, ProviderId, Word } from "../shared/api.ts";
+import { mergeDetected } from "./cuts.ts";
 import type { Edits } from "./edits.ts";
 import { exportVideo } from "./export.ts";
 import { applyGlossary } from "./glossary.ts";
 import type { Progress } from "./jobs.ts";
 import type { Provider } from "./providers.ts";
+import { detectSilences, silenceCuts } from "./silence.ts";
 import { readEdit, type Store } from "./store.ts";
 import { groupWords, mergeGroups } from "./subtitles.ts";
 import type { Transcriber } from "./whisper.ts";
@@ -19,6 +21,20 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
   return async (job: Job, onProgress: Progress, signal: AbortSignal): Promise<void> => {
     const { dir, project } = await store.locate(job.videoId);
     if (job.type === "export") return exportVideo(home, dir, onProgress, signal);
+
+    if (job.type === "cuts" && job.methods?.includes("silence")) {
+      const { source } = await readEdit(dir);
+      onProgress(0.05, "silence");
+      const found = await detectSilences(join(dir, source.file), source.duration, signal);
+      await edits.update(dir, null, (edit) => {
+        const silence = { ...edit.silence, found };
+        return {
+          ...edit,
+          silence,
+          cuts: mergeDetected(edit.cuts, silenceCuts(silence, project.language), ["silence"]),
+        };
+      });
+    }
 
     if (job.type === "transcribe") {
       const { source } = await readEdit(dir);

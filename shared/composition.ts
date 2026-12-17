@@ -1,4 +1,5 @@
 import type { Edit, Format } from "./api.ts";
+import { editKept, finalDuration } from "./timeline.ts";
 
 export const OUTPUT_SIZE: Record<Format, { width: number; height: number }> = {
   "9:16": { width: 1080, height: 1920 },
@@ -18,11 +19,27 @@ export function outputFps(sourceFps: number): string {
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" };
 const attr = (value: string) => value.replace(/[&"<>]/g, (c) => ENTITIES[c] ?? c);
+const sec = (n: number) => String(Math.round(n * 10000) / 10000);
+/** Un clic en cada unión de dos tramos se evita con una caída y subida de volumen muy cortas. */
+const FADE = 0.012;
 
 /** Convierte edit.json en la composición de HyperFrames. La usan igual la vista previa y la exportación. */
-export function compositionHtml({ source, format }: Edit): string {
+export function compositionHtml(edit: Edit): string {
+  const { source, format } = edit;
   const { width, height } = OUTPUT_SIZE[format];
-  const clip = `src="${attr(source.file)}" data-start="0" data-duration="${source.duration}" data-media-start="0"`;
+  const kept = editKept(edit);
+  const duration = Math.max(finalDuration(kept), 0.1);
+  const file = attr(source.file);
+  // Cada tramo que se conserva es un clip de video con su propio clip de audio.
+  const clips = kept
+    .map((k, i) => {
+      const len = k.end - k.start;
+      const times = `src="${file}" data-start="${sec(k.at)}" data-duration="${sec(len)}" data-media-start="${sec(k.start)}"`;
+      const fade = sec(Math.min(FADE, len / 2));
+      return `<video id="v${i}" class="clip" ${times} data-track-index="0" muted playsinline></video>
+<audio id="a${i}" ${times} data-track-index="1" data-fade-in="${fade}" data-fade-out="${fade}"></audio>`;
+    })
+    .join("\n");
   return `<!doctype html>
 <html>
 <head>
@@ -34,9 +51,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cov
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="main" data-no-timeline data-start="0" data-width="${width}" data-height="${height}" data-duration="${source.duration}" data-fps="${outputFps(source.fps)}">
-<video id="video" class="clip" ${clip} data-track-index="0" muted playsinline></video>
-<audio id="audio" ${clip} data-track-index="1"></audio>
+<div id="root" data-composition-id="main" data-no-timeline data-start="0" data-width="${width}" data-height="${height}" data-duration="${sec(duration)}" data-fps="${outputFps(source.fps)}">
+${clips}
 </div>
 </body>
 </html>

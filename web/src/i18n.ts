@@ -58,6 +58,25 @@ const es = {
     exporting: "Exportando",
   } as Record<string, string>,
   jobNames: { transcribe: "Transcripción", cuts: "Cortes", export: "Exportación" },
+  tabCuts: "Cortes",
+  cutTypes: {
+    silence: "Silencios",
+    retake: "Tomas repetidas",
+    filler: "Muletillas",
+    loose: "Partes flojas",
+    manual: "Manuales",
+  },
+  finalLength: (final: string, original: string) => `Duración final ${final} de ${original}`,
+  detectSilences: "Detectar silencios",
+  minPause: "Pausa mínima (s)",
+  margin: "Margen (s)",
+  marginHint: "Pausa que se deja a cada lado de un silencio cortado.",
+  noCuts: "Todavía no hay cortes",
+  noCutsHint: "Detecta silencios o crea la primera edición.",
+  cutSwitch: (type: string, from: string, to: string) => `Cortar ${type} de ${from} a ${to}`,
+  cutTypeSwitch: (type: string, n: number) => `${type} (${n})`,
+  goToCut: (from: string) => `Ir al corte en ${from}`,
+  cutsList: "Cortes",
   source: "Original",
   duration: "Duración",
   size: "Medidas",
@@ -158,6 +177,19 @@ const en: Messages = {
     exporting: "Exporting",
   },
   jobNames: { transcribe: "Transcription", cuts: "Cuts", export: "Export" },
+  tabCuts: "Cuts",
+  cutTypes: { silence: "Silences", retake: "Repeated takes", filler: "Fillers", loose: "Weak parts", manual: "Manual" },
+  finalLength: (final, original) => `Final length ${final} of ${original}`,
+  detectSilences: "Detect silences",
+  minPause: "Minimum pause (s)",
+  margin: "Margin (s)",
+  marginHint: "Pause left on each side of a silence that is cut.",
+  noCuts: "No cuts yet",
+  noCutsHint: "Detect silences or create the first edit.",
+  cutSwitch: (type, from, to) => `Cut ${type} from ${from} to ${to}`,
+  cutTypeSwitch: (type, n) => `${type} (${n})`,
+  goToCut: (from) => `Go to the cut at ${from}`,
+  cutsList: "Cuts",
   source: "Original",
   duration: "Duration",
   size: "Size",
@@ -217,4 +249,10 @@ export const useT = (): Messages => MESSAGES[useContext(LangContext)];
 export function clock(seconds: number): string {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** Con décimas, para tiempos cortos como el de un corte. */
+export function precise(seconds: number): string {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${(seconds - Math.floor(whole / 60) * 60).toFixed(1).padStart(4, "0")}`;
 }

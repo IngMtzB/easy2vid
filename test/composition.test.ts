@@ -1,12 +1,22 @@
 import { expect, test } from "vitest";
 import { newEdit } from "../server/model.ts";
-import type { Edit } from "../shared/api.ts";
+import type { Cut, Edit } from "../shared/api.ts";
 import { compositionHtml, outputFps } from "../shared/composition.ts";
 
 const edit: Edit = newEdit(
   { file: "original.mp4", name: "clip.mp4", duration: 12.5, width: 720, height: 1280, fps: 30 },
   "9:16",
 );
+const cut = (start: number, end: number, extra: Partial<Cut> = {}): Cut => ({
+  id: `c${start}`,
+  type: "silence",
+  start,
+  end,
+  reason: "",
+  on: true,
+  edited: false,
+  ...extra,
+});
 
 test("la composición dura lo mismo que el original y usa el tamaño del formato", () => {
   const html = compositionHtml(edit);
@@ -22,6 +32,32 @@ test("el video va en silencio y su sonido en un clip aparte con los mismos tiemp
   expect(html.match(/<video[^>]*>/)?.[0]).toContain(times);
   expect(html.match(/<video[^>]*>/)?.[0]).toContain(" muted ");
   expect(html.match(/<audio[^>]*>/)?.[0]).toContain(times);
+});
+
+test("cada tramo conservado es un clip de video con su audio, y la duración resta lo cortado", () => {
+  const html = compositionHtml({ ...edit, cuts: [cut(2, 4), cut(8, 9)] });
+  const videos = [
+    ...html.matchAll(/<video[^>]*data-start="([\d.]+)" data-duration="([\d.]+)" data-media-start="([\d.]+)"/g),
+  ].map((m) => m.slice(1).map(Number));
+  expect(videos).toEqual([
+    [0, 2, 0],
+    [2, 4, 4],
+    [6, 3.5, 9],
+  ]);
+  expect(html.match(/<audio/g)).toHaveLength(3);
+  expect(html).toContain('data-duration="9.5" data-fps');
+});
+
+test("un corte apagado, o de un tipo apagado, no cambia nada", () => {
+  const off = compositionHtml({ ...edit, cuts: [cut(2, 4, { on: false })] });
+  const typeOff = compositionHtml({ ...edit, cuts: [cut(2, 4)], cutTypes: { ...edit.cutTypes, silence: false } });
+  expect(off).toBe(compositionHtml(edit));
+  expect(typeOff).toBe(compositionHtml(edit));
+});
+
+test("las uniones llevan una caída corta de volumen para que no suene un clic", () => {
+  const audio = compositionHtml({ ...edit, cuts: [cut(2, 4)] }).match(/<audio[^>]*>/)?.[0];
+  expect(audio).toContain('data-fade-in="0.012" data-fade-out="0.012"');
 });
 
 test("un nombre de archivo raro no rompe el HTML", () => {
