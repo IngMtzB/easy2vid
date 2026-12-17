@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import type { Health, Project, Video } from "../../shared/api.ts";
-import { editKept, finalToSource } from "../../shared/timeline.ts";
+import { editKept, finalToSource, sourceToFinal } from "../../shared/timeline.ts";
 import { CutsPanel } from "./CutsPanel.tsx";
 import { ErrorNote } from "./ErrorNote.tsx";
 import { ExportPanel } from "./ExportPanel.tsx";
 import { useT } from "./i18n.ts";
 import { JobNote } from "./JobNote.tsx";
 import { Preview, type PreviewHandle } from "./Preview.tsx";
+import { Timeline } from "./Timeline.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { isActive, useVideo } from "./useVideo.ts";
 
@@ -19,7 +20,11 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const preview = useRef<PreviewHandle>(null);
   const [tab, setTab] = useState<Tab>("transcript");
   const [finalTime, setFinalTime] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const kept = useMemo(() => editKept(state.edit), [state.edit]);
+  const { duration } = state.edit.source;
+  const sourceTime = finalToSource(kept, finalTime);
+  const seekSource = (to: number) => preview.current?.seek(sourceToFinal(kept, to));
   const busy = Object.values(state.jobs).some(isActive);
   const tabs: { id: Tab; label: string }[] = [
     { id: "transcript", label: t.tabTranscript },
@@ -40,6 +45,34 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           {state.error && <ErrorNote code={state.error} />}
         </div>
         <Preview videoId={video.id} edit={state.edit} onTime={setFinalTime} handle={preview} />
+        <Timeline
+          edit={state.edit}
+          kept={kept}
+          sourceTime={sourceTime}
+          selected={selected}
+          onSelect={setSelected}
+          onSeek={seekSource}
+          onMove={(id, range) =>
+            state.patch({ cuts: state.edit.cuts.map((c) => (c.id === id ? { ...c, ...range } : c)) })
+          }
+          onAdd={() => {
+            const start = Math.min(sourceTime, Math.max(0, duration - 1));
+            state.patch({
+              cuts: [
+                ...state.edit.cuts,
+                { type: "manual", start, end: Math.min(duration, start + 1), on: true, reason: t.manualReason },
+              ],
+            });
+          }}
+          onRemove={
+            state.edit.cuts.find((c) => c.id === selected)?.type === "manual"
+              ? () => {
+                  state.patch({ cuts: state.edit.cuts.filter((c) => c.id !== selected) });
+                  setSelected(null);
+                }
+              : null
+          }
+        />
         {Object.values(state.jobs).map((job) => job.type !== "export" && <JobNote key={job.id} job={job} />)}
       </div>
       <aside className="panel">
@@ -60,12 +93,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
         </div>
         <div id="tab-body" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "transcript" && (
-            <Transcript
-              state={state}
-              kept={kept}
-              sourceTime={finalToSource(kept, finalTime)}
-              onSeek={(to) => preview.current?.seek(to)}
-            />
+            <Transcript state={state} kept={kept} sourceTime={sourceTime} onSeek={(to) => preview.current?.seek(to)} />
           )}
           {tab === "cuts" && (
             <CutsPanel
@@ -73,6 +101,8 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
               kept={kept}
               project={project}
               health={health}
+              selected={selected}
+              onSelect={setSelected}
               onSeek={(to) => preview.current?.seek(to)}
             />
           )}

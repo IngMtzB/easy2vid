@@ -11,12 +11,16 @@ export function CutsPanel({
   kept,
   project,
   health,
+  selected,
+  onSelect,
   onSeek,
 }: {
   state: VideoState;
   kept: Kept[];
   project: Project;
   health: Health | null;
+  selected: string | null;
+  onSelect: (id: string) => void;
   onSeek: (finalTime: number) => void;
 }) {
   const t = useT();
@@ -85,7 +89,7 @@ export function CutsPanel({
       ) : (
         <ul className="cuts" aria-label={t.cutsList}>
           {edit.cuts.map((cut) => (
-            <li key={cut.id} data-active={cut.on && edit.cutTypes[cut.type]}>
+            <li key={cut.id} data-active={cut.on && edit.cutTypes[cut.type]} data-selected={cut.id === selected}>
               <input
                 type="checkbox"
                 aria-label={t.cutSwitch(t.cutTypes[cut.type], precise(cut.start), precise(cut.end))}
@@ -100,7 +104,10 @@ export function CutsPanel({
                   type="button"
                   className="link"
                   aria-label={t.goToCut(precise(cut.start))}
-                  onClick={() => onSeek(sourceToFinal(kept, cut.start))}
+                  onClick={() => {
+                    onSelect(cut.id);
+                    onSeek(sourceToFinal(kept, cut.start));
+                  }}
                 >
                   {precise(cut.start)} – {precise(cut.end)}
                 </button>

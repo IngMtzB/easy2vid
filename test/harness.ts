@@ -27,8 +27,9 @@ export const fixedTranscriber: Deps["transcribe"] = async (_file, _language, onP
 
 type Response = { status: number; headers: IncomingMessage["headers"]; body: Buffer };
 
-export async function startApp(deps?: Partial<Deps>) {
-  const home = await mkdtemp(join(tmpdir(), "easy2vid-"));
+/** `sameHome`: otra instancia sobre la carpeta de datos de una anterior, como al reiniciar. No la borra al cerrar. */
+export async function startApp(deps?: Partial<Deps>, sameHome?: string) {
+  const home = sameHome ?? (await mkdtemp(join(tmpdir(), "easy2vid-")));
   const app = await buildApp(home, { deps });
   await app.listen({ host: "127.0.0.1", port: 0 });
   const port = (app.server.address() as AddressInfo).port;
@@ -76,7 +77,7 @@ export async function startApp(deps?: Partial<Deps>) {
 
   const close = async () => {
     await app.close();
-    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+    if (!sameHome) await rm(home, { recursive: true, force: true, maxRetries: 5 });
   };
   expect(port).toBeGreaterThan(0);
   return { home, call, json, post, patch, video, close };
