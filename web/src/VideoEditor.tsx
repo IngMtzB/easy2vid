@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { Health, Project, Video } from "../../shared/api.ts";
+import { groupMoment } from "../../shared/subtitles.ts";
 import { editKept, finalToSource, sourceToFinal } from "../../shared/timeline.ts";
 import { CutsPanel } from "./CutsPanel.tsx";
 import { ErrorNote } from "./ErrorNote.tsx";
@@ -27,6 +28,14 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const { duration } = state.edit.source;
   const sourceTime = finalToSource(kept, finalTime);
   const seekSource = (to: number) => preview.current?.seek(sourceToFinal(kept, to));
+  // Elegir una línea, en la lista o en la línea de tiempo, lleva la vista previa a un momento en que se ve.
+  const showGroup = (id: string | null) => {
+    setSelectedGroup(id);
+    if (id === null) return;
+    setTab("subtitles");
+    const group = state.edit.subtitles.groups.find((g) => g.id === id);
+    if (group) preview.current?.seek(groupMoment(group, kept));
+  };
   const busy = Object.values(state.jobs).some(isActive);
   const tabs: { id: Tab; label: string }[] = [
     { id: "transcript", label: t.tabTranscript },
@@ -55,10 +64,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           selected={selected}
           onSelect={setSelected}
           selectedGroup={selectedGroup}
-          onSelectGroup={(id) => {
-            setSelectedGroup(id);
-            setTab("subtitles");
-          }}
+          onSelectGroup={showGroup}
           onSeek={seekSource}
           onMove={(id, range) =>
             state.patch({ cuts: state.edit.cuts.map((c) => (c.id === id ? { ...c, ...range } : c)) })
@@ -120,9 +126,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
               onSeek={(to) => preview.current?.seek(to)}
             />
           )}
-          {tab === "subtitles" && (
-            <SubtitlesPanel state={state} selected={selectedGroup} onSelect={setSelectedGroup} onSeek={seekSource} />
-          )}
+          {tab === "subtitles" && <SubtitlesPanel state={state} selected={selectedGroup} onSelect={showGroup} />}
           {tab === "export" && <ExportPanel videoId={video.id} state={state} />}
         </div>
       </aside>

@@ -22,7 +22,8 @@ Preconditions:
 - The clip imported, transcribed and with `Detectar silencios` done, as in [cortes](./cortes.md).
 
 - **Ranges.** The legend lists `Se conserva` (solid), `Cortado` (hatched) and `Restaurado` (dotted outline). Each cut block is a button named like `Silencios 0:08.0 – 0:09.2, Cortado`.
-- **Restore.** Untick that cut in the tab `Cortes`: the block's name ends in `Restaurado`, the preview's total grows by its length, and the preview comes back at the same moment, without a loading note (the new one loads behind the old one and replaces it).
+- **Restore.** Untick that cut in the tab `Cortes`: the block's name ends in `Restaurado`, the preview's total grows by its length, and the preview keeps the old picture (and keeps playing, if it was playing) until the new one can show the same moment, then swaps: no blurred card with a logo, no stop longer than about 0.3 s. Sample screenshots or pixels over the first second after the edit, not only the DOM. If the new one cannot load, a note says the preview shows the previous version.
+- **Reason.** After moving the edge of a `Silencios` cut, its reason (`Pausa de N s`) shows the new length.
 - **Edge by keyboard.** Select a cut block, focus the slider `Inicio del corte` and press `ArrowRight` three times: the value rises 0.3 s. Shift+Arrow moves 1 s. The change is saved half a second after the last key, and the cut list shows the new time.
 - **Edge by mouse.** Drag the edge handle (the slider `Final del corte`) with `browser_drag` or mouse down, move, mouse up: the end of the cut changes by the distance divided by the pixels per second and it is saved when you release (the cut list shows the new time, `Deshacer` is enabled). Dragging it back to where it started saves nothing.
 - **Manual cut.** Move the preview to 0:20 and choose `Cortar desde aquí`: a `Manuales` cut of 1 s starts there. Select it and `Quitar este corte` removes it.

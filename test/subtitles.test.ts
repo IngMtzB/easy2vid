@@ -3,6 +3,7 @@ import { newEdit } from "../server/model.ts";
 import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
+import { groupMoment } from "../shared/subtitles.ts";
 import { editKept, finalToSource } from "../shared/timeline.ts";
 import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 
@@ -251,6 +252,18 @@ describe("líneas sobre lo que queda tras los cortes", () => {
     const gone = (first.subtitles.groups[5] as SubtitleGroup).words.map((w) => w.text).join(" ");
     const after = regroup({ ...without, cuts: [cut(20, 21)] }, without);
     expect(lines(after).join(" | ")).not.toContain(gone);
+  });
+});
+
+describe("el momento al que lleva elegir una línea", () => {
+  test("cae dentro de lo que se ve de esa línea, también con cortes antes y dentro", () => {
+    for (const cuts of [[], [cut(2, 4)], [cut(2, 4), cut(10.5, 11.2)], [cut(9, 10.4)]]) {
+      const edit = withSubs(cuts);
+      const kept = editKept(edit);
+      const moment = groupMoment(group(), kept);
+      const visible = tiles(edit).some((p) => p.start <= moment && moment < p.start + p.dur);
+      expect(visible, JSON.stringify(cuts.map((c) => [c.start, c.end]))).toBe(true);
+    }
   });
 });
 

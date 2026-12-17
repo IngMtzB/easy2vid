@@ -11,7 +11,7 @@ import {
 
 import { mergeDetected } from "./cuts.ts";
 import { AppError } from "./errors.ts";
-import { silenceCuts } from "./silence.ts";
+import { silenceCuts, silenceReason } from "./silence.ts";
 import { newId } from "./store.ts";
 import { regroup } from "./subtitles.ts";
 
@@ -31,7 +31,7 @@ function checkRange(start: unknown, end: unknown, duration: number, what: string
   return s < e ? [round(s), round(e)] : bad(`${what}: start must be before end`);
 }
 
-function patchCuts(edit: Edit, input: NonNullable<EditPatch["cuts"]>): Cut[] {
+function patchCuts(edit: Edit, input: NonNullable<EditPatch["cuts"]>, language: Language): Cut[] {
   if (!Array.isArray(input) || input.length > MAX_ITEMS) bad("cuts must be a list");
   const known = new Map(edit.cuts.map((c) => [c.id, c]));
   const seen = new Set<string>();
@@ -45,7 +45,10 @@ function patchCuts(edit: Edit, input: NonNullable<EditPatch["cuts"]>): Cut[] {
     const [start, end] = checkRange(item.start, item.end, edit.source.duration, "cut");
     const on = item.on ?? old?.on ?? true;
     if (typeof on !== "boolean") bad("cut on must be true or false");
-    const reason = item.reason ?? old?.reason ?? "";
+    let reason = item.reason ?? old?.reason ?? "";
+    // El motivo de un silencio dice cuánto dura: si se movió un borde y el texto es el de siempre, se pone al día.
+    if (old?.type === "silence" && reason === old.reason && (old.start !== start || old.end !== end))
+      reason = silenceReason(language, end - start);
     if (typeof reason !== "string" || reason.length > MAX_TEXT) bad("reason is too long");
     const changed = !old || old.start !== start || old.end !== end || old.on !== on;
     return {
@@ -127,7 +130,7 @@ export function applyPatch(current: Edit, patch: EditPatch, language: Language):
       edit.cutTypes[type as Cut["type"]] = on;
     }
   }
-  if (patch.cuts) edit.cuts = patchCuts(edit, patch.cuts);
+  if (patch.cuts) edit.cuts = patchCuts(edit, patch.cuts, language);
   if (patch.silence) {
     const { minDuration, margin } = patch.silence;
     if (minDuration !== undefined) edit.silence.minDuration = num(minDuration, 0.2, 10, "minimum pause");

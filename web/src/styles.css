@@ -333,6 +333,16 @@ input[type="range"] {
   opacity: 0;
   pointer-events: none;
 }
+.screen-stale {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--panel);
+  border-radius: 6px;
+}
 .screen-note {
   position: absolute;
   inset: 0;

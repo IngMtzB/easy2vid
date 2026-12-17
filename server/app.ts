@@ -203,7 +203,11 @@ export async function buildApp(
     const dir = await store.videoDir(req.params.v);
     const { file } = (await readEdit(dir)).source;
     if (req.params.file !== file) throw new AppError("not_found", "File not found");
-    return reply.sendFile(file, dir);
+    // Sin validadores el navegador no revalida con un 304 sobre una petición de rango: ese 304 dejaba parado el medio
+    // del reproductor (8 s "cargando" hasta el límite de tiempo). Siempre recibe su 206.
+    return reply
+      .sendFile(file, dir, { etag: false, lastModified: false, cacheControl: false })
+      .header("Cache-Control", "no-cache");
   });
 
   app.get(`/api/${RUNTIME}`, (_req, reply) => reply.sendFile(RUNTIME, PLAYER_DIST));

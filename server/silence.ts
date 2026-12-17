@@ -115,6 +115,10 @@ export async function detectSilences(file: string, duration: number, signal: Abo
 const seconds = (language: Language, s: number) => s.toLocaleString(language, { maximumFractionDigits: 1 });
 const SILENCE_REASON = { es: (s: string) => `Pausa de ${s} s`, en: (s: string) => `Pause of ${s} s` };
 
+/** El motivo de un corte de silencio, con lo que dura la pausa (o el corte, si la persona lo movió). */
+export const silenceReason = (language: Language, length: number) =>
+  SILENCE_REASON[language](seconds(language, length));
+
 /** Los cortes de silencio que salen de las pausas medidas: solo las largas, y dejando el margen a cada lado. */
 export function silenceCuts({ found, minDuration, margin }: Edit["silence"], language: Language): Cut[] {
   return (found ?? [])

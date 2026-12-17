@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HISTORY_MAX } from "../server/edits.ts";
+import { silenceReason } from "../server/silence.ts";
 import type { Edit } from "../shared/api.ts";
 import { fixedTranscriber, startApp } from "./harness.ts";
 
@@ -88,6 +89,23 @@ describe("PATCH /edit", () => {
     await v.patchEdit({ cuts: [{ ...cut, on: true, end: 10 }] });
     expect((await durations(v.id))[0]).toBe(5);
     expect((await durations(v.id))[1]).toBeCloseTo(37.667 - 10, 1);
+  });
+
+  test("al mover el borde de un silencio, su motivo dice lo que dura ahora; uno escrito a mano no cambia", async () => {
+    const v = await t.video();
+    await v.job("cuts", { methods: ["silence"] });
+    const [silence] = (await v.edit()).cuts;
+    expect(silence?.reason).toMatch(/^Pausa de /);
+    await v.patchEdit({
+      cuts: (await v.edit()).cuts.map((c) => (c.id === silence?.id ? { ...c, end: c.end + 1.4 } : c)),
+    });
+    const moved = (await v.edit()).cuts.find((c) => c.id === silence?.id);
+    expect(moved?.reason).toBe(silenceReason("es", (moved?.end ?? 0) - (moved?.start ?? 0)));
+    expect(moved?.reason).not.toBe(silence?.reason);
+    await v.patchEdit({
+      cuts: (await v.edit()).cuts.map((c) => (c.id === silence?.id ? { ...c, end: c.end - 0.3, reason: "mío" } : c)),
+    });
+    expect((await v.edit()).cuts.find((c) => c.id === silence?.id)?.reason).toBe("mío");
   });
 
   test("solo los cortes manuales se pueden quitar", async () => {

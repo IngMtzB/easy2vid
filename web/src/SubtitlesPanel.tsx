@@ -11,13 +11,11 @@ export function SubtitlesPanel({
   state,
   selected,
   onSelect,
-  onSeek,
 }: {
   state: VideoState;
   selected: string | null;
   onSelect: (id: string | null) => void;
   /** Lleva la vista previa a un momento del original. */
-  onSeek: (sourceTime: number) => void;
 }) {
   const t = useT();
   const { edit } = state;
@@ -101,7 +99,6 @@ export function SubtitlesPanel({
               aria-label={t.subtitleBlock(precise(g.start), g.words.map((w) => w.text).join(" "))}
               onClick={() => {
                 onSelect(g.id);
-                onSeek(g.start);
               }}
             >
               <span className="muted">{precise(g.start)}</span> {g.words.map((w) => w.text).join(" ")}

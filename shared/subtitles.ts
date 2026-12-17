@@ -106,3 +106,9 @@ export function subtitlesCss(width: number, height: number): string {
 .sub-pop span.on { color: #39ff88; }
 `;
 }
+
+/** Un momento del video final en el que esa línea se ve: un poco después de que aparece, no justo en el borde. */
+export function groupMoment(group: { start: number; end: number }, kept: Kept[]): number {
+  const [at, end] = [sourceToFinal(kept, group.start), sourceToFinal(kept, group.end)];
+  return at + Math.min(0.15, Math.max(0, (end - at) / 2));
+}

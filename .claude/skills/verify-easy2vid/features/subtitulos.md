@@ -22,7 +22,7 @@ Preconditions:
 - The clip imported and transcribed, as in [transcripcion](./transcripcion.md). 27 subtitles are listed.
 
 - **Active word.** Play the preview and take screenshots: the word being said has another color or a filled background, and the next one takes it over.
-- **Pick.** Choose a subtitle in the list (`Subtítulo en 0:04.5: hoy te cuento tres cosas`). The preview jumps to it and `Subtítulo elegido` shows its fields.
+- **Pick.** Choose a subtitle in the list (`Subtítulo en 0:04.5: hoy te cuento tres cosas`) or in the timeline's subtitle row. The preview jumps to a moment where it is visible (the text is on screen) and `Subtítulo elegido` shows its fields.
 - **Text.** Write `TEXTO EDITADO AQUI` in `Texto del subtítulo` and leave the field (Tab). The preview shows the new text.
 - **Times.** Change `Inicio (s)` and `Final (s)`: the subtitle appears and disappears at the new moments. Put `Inicio` after the last word and then back: the subtitle is always there, and the word times in `edit.json` do not change.
 - **Active word.** One piece at a time: no ghost letters under the lit word, the line does not move or widen between words, and the word stays lit until the next one starts (it only goes out over a real pause).
