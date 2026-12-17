@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Edit, Range, SubtitleGroup, Word } from "../shared/api.ts";
-import { silenceOnly } from "../shared/subtitles.ts";
+import { coverOf, covers, silenceOnly } from "../shared/subtitles.ts";
 import { activeCuts, editKept, type Kept, mergeRanges, sourceToFinal } from "../shared/timeline.ts";
 import { newId } from "./store.ts";
 
@@ -45,6 +45,9 @@ export function groupWords(
   kept?: Kept[],
   avoid: Range[] = [],
   free: Set<string> = new Set(),
+  /** Inicios de todas las palabras del video (para lo que cubre cada línea); por defecto, los de estas. */
+  starts: number[] = words.map((w) => w.start),
+  duration = Number.POSITIVE_INFINITY,
 ): SubtitleGroup[] {
   const map = kept ?? [{ start: 0, end: Number.POSITIVE_INFINITY, at: 0 }];
   const lines: Line[] = [];
@@ -107,6 +110,7 @@ export function groupWords(
     return {
       id: createHash("sha1").update(first.id).digest("hex").slice(0, 16), // el mismo de una vez a otra
 
+      cover: coverOf(starts, first.start, last.start, duration),
       start: round(first.start),
       end: Math.min(
         round(Math.max(lastEnd, Math.min(wanted, wall))),
@@ -122,7 +126,6 @@ const overlap = (w: Range, ranges: Range[]) =>
   ranges.reduce((n, r) => n + Math.max(0, Math.min(w.end, r.end) - Math.max(w.start, r.start)), 0);
 /** Una palabra que queda casi toda dentro de los cortes ya no se dice. */
 const isCut = (w: Word, cuts: Range[]) => overlap(w, cuts) >= 0.5 * (w.end - w.start);
-const holds = (g: Range, w: Word) => w.start >= g.start - 1e-3 && w.start < g.end;
 
 /**
  * Vuelve a repartir las líneas que la persona no tocó, sobre lo que queda tras los cortes que rigen. Las editadas no se
@@ -137,9 +140,18 @@ export function regroup(after: Edit): Edit {
   const rescued = new Set(after.words.filter((w) => isCut(w, cuts) && free(w)).map((w) => w.id));
   const usable = after.words.filter(
     (w) =>
-      (!isCut(w, cuts) || rescued.has(w.id)) && !removed.some((r) => holds(r, w)) && !edited.some((g) => holds(g, w)),
+      (!isCut(w, cuts) || rescued.has(w.id)) &&
+      !removed.some((r) => covers(r, w)) &&
+      !edited.some((g) => covers(g.cover, w)),
   );
-  const fresh = groupWords(usable, editKept(after), edited, rescued).map((g) => ({
+  const fresh = groupWords(
+    usable,
+    editKept(after),
+    edited,
+    rescued,
+    after.words.map((w) => w.start),
+    after.source.duration,
+  ).map((g) => ({
     ...g,
     id: edited.some((e) => e.id === g.id) ? newId() : g.id,
   }));

@@ -22,12 +22,20 @@ export function SubtitlesPanel({
   const { groups, style } = edit.subtitles;
   const group = groups.find((g) => g.id === selected);
 
+  const deleted = edit.subtitles.removed.length > 0;
+  const restore = deleted && (
+    <button type="button" onClick={() => state.patch({ restoreSubtitles: true })}>
+      {t.restoreSubtitles}
+    </button>
+  );
+
   if (groups.length === 0)
     return (
       <section className="tab-body" aria-label={t.tabSubtitles}>
         <div className="empty">
-          <p>{t.noSubtitles}</p>
-          <p className="muted">{t.noSubtitlesHint}</p>
+          <p>{deleted ? t.subtitlesDeleted : t.noSubtitles}</p>
+          <p className="muted">{deleted ? t.subtitlesDeletedHint : t.noSubtitlesHint}</p>
+          {restore}
         </div>
       </section>
     );
@@ -37,6 +45,7 @@ export function SubtitlesPanel({
 
   return (
     <section className="tab-body" aria-label={t.tabSubtitles}>
+      {restore}
       <Look
         legend={t.allSubtitles}
         name="all"

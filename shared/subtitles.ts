@@ -9,6 +9,31 @@ export function silenceOnly(edit: Edit): (w: { start: number; end: number }) => 
   const others = mergeRanges(edit.cuts.filter((c) => c.on && edit.cutTypes[c.type] && c.type !== "silence"));
   return (w) => !others.some((r) => r.start < w.end && w.start < r.end);
 }
+/**
+ * Lo que cubre una línea: un tramo del reloj del original, hecho con los inicios de palabra. Va desde la mitad entre la
+ * palabra anterior y la primera de la línea hasta la mitad entre la última y la siguiente, así que los tramos de líneas
+ * vecinas no se solapan aunque whisper solape los tiempos de sus palabras, y una transcripción nueva con tiempos algo
+ * distintos cae en el mismo tramo. `starts`: los inicios de todas las palabras del video.
+ */
+export function coverOf(
+  starts: number[],
+  first: number,
+  last: number,
+  duration: number,
+): { start: number; end: number } {
+  const before = starts.filter((s) => s < first - 1e-6).reduce((a, b) => Math.max(a, b), Number.NEGATIVE_INFINITY);
+  const after = starts.filter((s) => s > last + 1e-6).reduce((a, b) => Math.min(a, b), Number.POSITIVE_INFINITY);
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    start: Number.isFinite(before) ? r((before + first) / 2) : 0,
+    end: Number.isFinite(after) ? r((last + after) / 2) : r(duration + 1),
+  };
+}
+
+/** Una palabra es de la línea (o de lo quitado) si su inicio cae dentro del tramo. */
+export const covers = (span: { start: number; end: number }, w: { start: number }) =>
+  w.start >= span.start - 1e-3 && w.start < span.end;
+
 /** Cuánto se ve en pantalla una palabra rescatada de un silencio. */
 const RESCUED = 0.12;
 

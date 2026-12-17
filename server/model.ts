@@ -1,4 +1,5 @@
 import type { Edit, Project } from "../shared/api.ts";
+import { coverOf } from "../shared/subtitles.ts";
 import { AppError } from "./errors.ts";
 
 export const DEFAULT_SILENCE = { minDuration: 0.5, margin: 0.15 };
@@ -25,7 +26,21 @@ export function migrateEdit(raw: Omit<Partial<Edit>, "version"> & { version?: nu
   const base = blank();
   // Los edit.json anteriores no traen lo quitado: se abren sin nada quitado.
   const subtitles = { ...base.subtitles, ...raw.subtitles };
-  return { ...base, ...raw, subtitles, version: 2 } as Edit;
+  const starts = (raw.words ?? []).map((w) => w.start);
+  const duration = raw.source?.duration ?? 0;
+  // Las líneas de antes no traen lo que cubren: se saca de sus palabras si las tienen, y si no, de su ventana.
+  const groups = subtitles.groups.map((g) => {
+    if (g.cover) return g;
+    const [first, last] = [g.words[0]?.start, g.words.at(-1)?.start];
+    return {
+      ...g,
+      cover:
+        first !== undefined && last !== undefined
+          ? coverOf(starts, first, last, duration)
+          : { start: g.start, end: g.end },
+    };
+  });
+  return { ...base, ...raw, subtitles: { ...subtitles, groups }, version: 2 } as Edit;
 }
 
 export function projectDefaults(raw: Partial<Project> & Pick<Project, "id" | "name" | "createdAt">): Project {

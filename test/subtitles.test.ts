@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { migrateEdit, newEdit } from "../server/model.ts";
+import { applyPatch } from "../server/patch.ts";
 import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
@@ -10,6 +11,7 @@ import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 const base = newEdit({ file: "original.mp4", name: "c.mp4", duration: 30, width: 720, height: 1280, fps: 30 }, "9:16");
 const group = (extra: Partial<SubtitleGroup> = {}): SubtitleGroup => ({
   id: "g1",
+  cover: { start: 9.9, end: 12.5 },
   start: 10,
   end: 12,
   words: [
@@ -279,6 +281,157 @@ describe("líneas sobre lo que queda tras los cortes", () => {
     for (const [i, p] of parts.entries()) {
       const prev = parts[i - 1];
       if (prev) expect(p.start).toBeGreaterThanOrEqual(prev.start + prev.dur - 1e-3);
+    }
+  });
+});
+
+describe("lo que cubre una línea es aparte de su ventana", () => {
+  const spec: [string, number, number][] = [
+    ["Hola,", 2.76, 3.2],
+    ["qué", 3.2, 3.5],
+    ["gusto", 3.5, 3.9],
+    ["saludarte,", 3.9, 4.67],
+    ["hoy", 4.5, 4.7], // whisper solapa la palabra anterior
+    ["te", 4.7, 4.8],
+    ["cuento", 4.8, 5.1],
+    ["tres", 5.1, 5.5],
+    ["cosas.", 5.5, 6],
+  ];
+  const W = spec.map(([text, start, end], i) => ({ id: `w${i}`, text, start, end }));
+  const fresh = () => regroup({ ...base, words: W, source: { ...base.source, duration: 38 } });
+  const patch = (e: Edit, p: object) => applyPatch(e, { revision: e.revision, ...p }, "es");
+  /** Cambia una línea y deja las demás como están. */
+  const change = (e: Edit, id: string, c: object) =>
+    patch(e, { groups: e.subtitles.groups.map((g) => (g.id === id ? { ...g, ...c } : g)) });
+  const remove = (e: Edit, id: string) => patch(e, { groups: e.subtitles.groups.filter((g) => g.id !== id) });
+  const toggle = (e: Edit) => patch(e, { cutTypes: { retake: !e.cutTypes.retake } });
+  const texts = (e: Edit) => e.subtitles.groups.map((g) => g.words.map((w) => w.text).join(" "));
+  const count = (e: Edit, word: string) =>
+    texts(e)
+      .join(" ")
+      .split(" ")
+      .filter((x) => x === word).length;
+
+  test("partimos de dos líneas", () => {
+    expect(texts(fresh())).toEqual(["Hola, qué gusto saludarte,", "hoy te cuento tres cosas."]);
+  });
+
+  test("acortar el final de una línea y cambiar un corte no repite sus palabras", () => {
+    const e0 = fresh();
+    const second = e0.subtitles.groups[1] as SubtitleGroup;
+    const e1 = toggle(change(e0, second.id, { end: 5.1 }));
+    expect(count(e1, "tres")).toBe(1);
+    expect(count(e1, "cosas.")).toBe(1);
+    expect(texts(e1)).toHaveLength(2);
+  });
+
+  test("mover el inicio más allá de algunas palabras, y volver, tampoco las repite", () => {
+    const e0 = fresh();
+    const second = e0.subtitles.groups[1] as SubtitleGroup;
+    const later = toggle(change(e0, second.id, { start: 5.2 }));
+    expect(count(later, "hoy")).toBe(1);
+    expect(count(later, "cosas.")).toBe(1);
+    const back = toggle(change(later, second.id, { start: second.start }));
+    expect(texts(back)).toEqual(texts(e0));
+  });
+
+  test("quitar la línea acortada: sus palabras no vuelven al cambiar un corte", () => {
+    const e0 = fresh();
+    const second = e0.subtitles.groups[1] as SubtitleGroup;
+    const e1 = toggle(remove(change(e0, second.id, { end: 5.1 }), second.id));
+    expect(texts(e1)).toEqual(["Hola, qué gusto saludarte,"]);
+  });
+
+  test("quitar la primera línea no le quita palabras a la siguiente, que empieza antes de que ella acabe", () => {
+    const e0 = fresh();
+    const e1 = toggle(remove(e0, (e0.subtitles.groups[0] as SubtitleGroup).id));
+    expect(texts(e1)).toEqual(["hoy te cuento tres cosas."]);
+  });
+
+  test("quitar a una vecina no toca la línea editada", () => {
+    const e0 = fresh();
+    const [a, b] = e0.subtitles.groups as [SubtitleGroup, SubtitleGroup];
+    const e1 = toggle(remove(change(e0, b.id, { text: "hoy mismo", end: 5 }), a.id));
+    expect(e1.subtitles.groups).toHaveLength(1);
+    expect(e1.subtitles.groups[0]).toMatchObject({ id: b.id, edited: true, end: 5 });
+    expect(e1.subtitles.groups[0]?.cover).toEqual(b.cover);
+  });
+
+  test("tras transcribir de nuevo (otros ids, tiempos algo corridos) siguen cubiertas y quitadas las mismas palabras", () => {
+    const e0 = fresh();
+    const [a, b] = e0.subtitles.groups as [SubtitleGroup, SubtitleGroup];
+    const edited = change(e0, b.id, { end: 5.1 });
+    const shifted = W.map((w, i) => ({
+      ...w,
+      id: `n${i}`,
+      start: w.start + (i % 2 ? 0.05 : -0.04),
+      end: w.end + 0.03,
+    }));
+    const again = regroup({ ...edited, words: shifted });
+    expect(count(again, "tres")).toBe(1);
+    expect(texts(again)).toHaveLength(2);
+    const deleted = regroup({ ...remove(edited, a.id), words: shifted });
+    expect(texts(deleted)).toEqual(["hoy te cuento tres cosas."]); // la editada sigue; la quitada no vuelve
+  });
+
+  test("restaurar lo quitado vuelve a generar todas las líneas", () => {
+    const e0 = fresh();
+    const gone = remove(e0, (e0.subtitles.groups[0] as SubtitleGroup).id);
+    expect(gone.subtitles.removed).not.toEqual([]);
+    const back = patch(gone, { restoreSubtitles: true });
+    expect(back.subtitles.removed).toEqual([]);
+    expect(texts(back)).toEqual(texts(e0));
+  });
+
+  test("un edit.json anterior: cubre lo que dicen sus palabras, o su ventana si no tiene; lo quitado sigue valiendo", () => {
+    const e0 = fresh();
+    const old = (groups: object[], removed?: object[]) =>
+      migrateEdit({
+        ...e0,
+        subtitles: { style: e0.subtitles.style, groups, ...(removed ? { removed } : {}) },
+      } as never);
+    const noCover = e0.subtitles.groups.map(({ cover, ...g }) => g);
+    const migrated = old(noCover);
+    expect(migrated.subtitles.groups.map((g) => g.cover)).toEqual(e0.subtitles.groups.map((g) => g.cover));
+    expect(migrated.subtitles.removed).toEqual([]);
+    const empty = old([{ id: "a", start: 7, end: 8, words: [], edited: true }]);
+    expect(empty.subtitles.groups[0]?.cover).toEqual({ start: 7, end: 8 });
+    const keeps = regroup(old([], [{ start: 2.76, end: 4.2 }]));
+    expect(texts(keeps)).toEqual(["hoy te cuento tres cosas."]);
+  });
+
+  test("al azar: ediciones de ventana, quitar, cambiar cortes y deshacer; ninguna palabra sale en dos líneas ni se pierde una intacta", () => {
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const key = (w: { text: string; start: number }) => `${w.text}@${Math.round(w.start * 100)}`;
+    let state = { edit: fresh(), deleted: new Set<string>() };
+    const history: (typeof state)[] = [];
+    for (let step = 0; step < 300; step++) {
+      const groups = state.edit.subtitles.groups;
+      const g = groups[rnd(groups.length) || 0];
+      const op = rnd(6);
+      const before = state;
+      if (op === 0 && g) state = { ...state, edit: change(state.edit, g.id, { end: g.start + 0.05 + rnd(300) / 100 }) };
+      else if (op === 1 && g)
+        state = { ...state, edit: change(state.edit, g.id, { start: Math.max(0, g.start + (rnd(200) - 100) / 50) }) };
+      else if (op === 2 && g && groups.length > 1) {
+        state = { edit: remove(state.edit, g.id), deleted: new Set([...state.deleted, ...g.words.map(key)]) };
+      } else if (op === 3) state = { ...state, edit: toggle(state.edit) };
+      else if (op === 4 && history.length) {
+        state = history.pop() as typeof state;
+        continue;
+      } else if (op === 5 && g) state = { ...state, edit: change(state.edit, g.id, { style: { preset: "box" } }) };
+      if (state !== before) history.push(before);
+      const seen = new Map<string, number>();
+      for (const gr of state.edit.subtitles.groups)
+        for (const w of gr.words) seen.set(key(w), (seen.get(key(w)) ?? 0) + 1);
+      for (const w of W) {
+        const n = seen.get(key({ text: w.text, start: w.start })) ?? 0;
+        expect(n, `paso ${step} palabra ${w.text}`).toBe(state.deleted.has(key(w)) ? 0 : 1);
+      }
     }
   });
 });

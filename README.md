@@ -94,7 +94,7 @@ What works:
 - repeated takes, fillers and weak parts found by Claude or Gemini;
 - every cut has a type, a reason and a switch, and every type has its own switch;
 - a timeline with kept, cut and restored ranges, draggable (and keyboard-operable) edges, manual cuts and undo that survives a reload;
-- editable subtitles (text, times, position, one of three looks, for all or for one) with the spoken word highlighted; lines follow the cuts and the pauses and try not to end on a dangling word ("de", "que"; not always possible, for example after a cut or when the next line is full); a line you delete stays deleted;
+- editable subtitles (text, times, position, one of three looks, for all or for one) with the spoken word highlighted; lines follow the cuts and the pauses and try not to end on a dangling word ("de", "que"; not always possible, for example after a cut or when the next line is full); a line you delete stays deleted (it remembers the words it covers, not its window) and a button restores deleted lines; reloading keeps the video you were editing;
 - MP4 export at 1080x1920 (9:16) or 1920x1080 (16:9) with the framing you choose, cuts applied and subtitles burned in (12 Mbps at most).
 
 One button, `Create first edit`, transcribes and cuts; each step can be repeated on its own.

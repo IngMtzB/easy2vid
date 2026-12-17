@@ -43,6 +43,11 @@ export interface SubtitleStyle {
 }
 
 export interface SubtitleGroup {
+  /**
+   * Las palabras que esta línea representa, aparte de su ventana (start/end, lo que se ve y la persona puede mover):
+   * un tramo del reloj del original; una palabra es de la línea si su inicio cae dentro. Editar no lo cambia.
+   */
+  cover: Range;
   id: string;
   /** Ventana en que se muestra. Las palabras llevan sus propios tiempos para resaltarlas. */
   start: number;
@@ -151,6 +156,8 @@ export interface EditPatch {
   silence?: Partial<Pick<Edit["silence"], "minDuration" | "margin">>;
   groups?: (Partial<SubtitleGroup> & { id: string; text?: string })[];
   subtitleStyle?: Partial<SubtitleStyle>;
+  /** Trae de vuelta las líneas que la persona quitó. */
+  restoreSubtitles?: boolean;
   format?: Format;
   crop?: number;
 }

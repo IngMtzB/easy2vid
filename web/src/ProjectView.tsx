@@ -12,11 +12,20 @@ interface Upload {
   abort: AbortController;
 }
 
-export function ProjectView({ projectId, health }: { projectId: string; health: Health | null }) {
+export function ProjectView({
+  projectId,
+  firstVideo,
+  health,
+}: {
+  projectId: string;
+  /** Video que dejaba el enlace al recargar; si ya no existe se abre el primero. */
+  firstVideo: string | null;
+  health: Health | null;
+}) {
   const t = useT();
   const [project, setProject] = useState<Project | null>(null);
   const [videos, setVideos] = useState<Video[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(firstVideo);
   const [loadError, setLoadError] = useState<ErrorKey | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [importError, setImportError] = useState<ErrorKey | null>(null);
@@ -75,6 +84,9 @@ export function ProjectView({ projectId, health }: { projectId: string; health: 
     );
 
   const video = videos.find((v) => v.id === selected) ?? videos[0];
+  // replaceState: guarda el video en el enlace sin llenar el historial ni volver a pintar la ruta
+  if (video && firstVideo !== video.id && location.hash !== `#/projects/${projectId}/videos/${video.id}`)
+    history.replaceState(null, "", `#/projects/${projectId}/videos/${video.id}`);
   const importButton = (
     <button
       type="button"

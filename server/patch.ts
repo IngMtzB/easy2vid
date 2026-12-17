@@ -103,6 +103,7 @@ function patchGroups(edit: Edit, input: NonNullable<EditPatch["groups"]>): Subti
         JSON.stringify([words, style]) !== JSON.stringify([old.words, old.style]);
       return {
         id: old.id,
+        cover: old.cover, // lo que representa no cambia al editar su texto, tiempos, posición o estilo
         start,
         end,
         words,
@@ -143,16 +144,17 @@ export function applyPatch(current: Edit, patch: EditPatch, language: Language):
     const next = patchGroups(edit, patch.groups);
     // Lo que ya no está en la lista lo quitó la persona: se guarda su tiempo para que no vuelva.
     const gone = edit.subtitles.groups.filter((g) => !next.some((n) => n.id === g.id));
-    edit.subtitles.removed = mergeRanges([
-      ...edit.subtitles.removed,
-      ...gone.map(({ start, end }) => ({ start, end })),
-    ]);
+    edit.subtitles.removed = mergeRanges([...edit.subtitles.removed, ...gone.map((g) => g.cover)]);
     edit.subtitles.groups = next;
   }
   if (patch.subtitleStyle) edit.subtitles.style = { ...edit.subtitles.style, ...checkStyle(patch.subtitleStyle) };
   if (patch.format !== undefined)
     edit.format = patch.format === "9:16" || patch.format === "16:9" ? patch.format : bad("unknown format");
   if (patch.crop !== undefined) edit.crop = num(patch.crop, 0, 1, "crop");
+  if (patch.restoreSubtitles !== undefined) {
+    if (typeof patch.restoreSubtitles !== "boolean") bad("restoreSubtitles must be true or false");
+    if (patch.restoreSubtitles) edit.subtitles.removed = [];
+  }
   // Las líneas siguen a los cortes: lo que queda se reparte de nuevo, y restaurar un corte devuelve sus palabras.
-  return patch.cuts || patch.cutTypes || patch.silence ? regroup(edit) : edit;
+  return patch.cuts || patch.cutTypes || patch.silence || patch.restoreSubtitles ? regroup(edit) : edit;
 }
