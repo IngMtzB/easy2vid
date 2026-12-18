@@ -4,7 +4,7 @@ import { applyPatch } from "../server/patch.ts";
 import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
-import { groupMoment } from "../shared/subtitles.ts";
+import { groupMoment, tieKeys } from "../shared/subtitles.ts";
 import { editKept, finalToSource } from "../shared/timeline.ts";
 import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 
@@ -657,5 +657,16 @@ describe("dos palabras con el mismo inicio en líneas distintas", () => {
       "es",
     );
     expect(text(other)).toEqual(["Hola.", "bien"]);
+  });
+});
+
+describe("tieKeys", () => {
+  test("las claves son estrictamente crecientes aunque la palabra corrida alcance a la siguiente", () => {
+    const words = [1, 1, 1.01, 1.01, 1.02, 3].map((start, i) => ({ id: `w${i}`, start }));
+    const keys = [...tieKeys(words).values()];
+    for (let i = 1; i < keys.length; i++) expect((keys[i] ?? 0) - (keys[i - 1] ?? 0)).toBeGreaterThanOrEqual(0.0099);
+    expect(keys[0]).toBe(1);
+    expect(keys.at(-1)).toBe(3); // lo que no empata no se mueve
+    expect(tieKeys(words).get("w3")).toBeCloseTo(1.03, 9);
   });
 });

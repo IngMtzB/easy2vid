@@ -33,7 +33,7 @@ It fails with a `PROBLEM` line when the process is gone, when it belongs to anot
 - `browser_wait_for` with a text gives up after 5 seconds. For an export, wait with `time` (up to 30) and take a new snapshot until the state changes.
 - Two console warnings about the preview iframe sandbox are expected. A refused import (`package.json`, a text file) also leaves one expected `400` in the console: it is the API refusing the file, not a bug.
 - To reload the page, run `location.reload()` through `browser_evaluate`. Navigating to the same hash URL (`#/projects/<id>`) does not reload anything.
-- A heavy job (a silhouette, an export) can take minutes: poll `browser_snapshot` with `browser_wait_for` `time` of 30 instead of waiting for a text. An export with motions takes about 3 times longer than one without.
+- A heavy job (a silhouette, an export) can take minutes: poll `browser_snapshot` with `browser_wait_for` `time` of 30 instead of waiting for a text. An export with motions takes about as long as one without (about 74 s for the 38 s synthetic clip).
 - Use accessible names from the snapshot. The preview is an iframe inside `hyperframes-player`, so read its picture from a screenshot.
 - To import, choose `Importar video` and answer the file dialog with `browser_file_upload` and the absolute path of `fixtures/sintetico.mp4` in this checkout. `fixtures/persona.mp4` (two people, for motions behind the person) and `fixtures/imagen.png` (for images) are imported and uploaded the same way.
 - To put the preview at an exact time, set the slider `Posición` (it counts the final video's seconds) through `browser_evaluate`; a plain drag is not precise:

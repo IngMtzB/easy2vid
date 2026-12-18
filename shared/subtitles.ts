@@ -32,18 +32,19 @@ export function coverOf(
 
 /**
  * El lugar de cada palabra en el reloj, para saber de qué línea es. Dos palabras con el mismo inicio no se distinguirían
- * (las dos caerían en el tramo de cada línea vecina), así que la segunda se corre 10 ms, más que el redondeo de los
+ * (las dos caerían en el tramo de cada línea vecina), así que la segunda se corre 10 ms (y las que le siguen, si hace falta), más que el redondeo de los
  * tramos y que la tolerancia de `covers`. Sirve el orden de la lista: la que va primero queda antes.
  */
 export function tieKeys(words: { id: string; start: number }[]): Map<string, number> {
-  const seen = new Map<number, number>();
-  return new Map(
-    words.map((w) => {
-      const rank = seen.get(w.start) ?? 0;
-      seen.set(w.start, rank + 1);
-      return [w.id, w.start + rank * 0.01];
-    }),
-  );
+  const keys = new Map<string, number>();
+  let last = Number.NEGATIVE_INFINITY;
+  // En orden de tiempo (estable: a igual inicio, el orden de la lista). Cada clave sube al menos 10 ms sobre la anterior,
+  // así que una palabra corrida nunca choca con la siguiente (1,00 / 1,00 / 1,01 dan 1,00 / 1,01 / 1,02).
+  for (const w of [...words].sort((a, b) => a.start - b.start)) {
+    last = w.start >= last + 0.01 - 1e-9 ? w.start : last + 0.01;
+    keys.set(w.id, last);
+  }
+  return keys;
 }
 
 /** Una palabra es de la línea (o de lo quitado) si su inicio (su lugar, ver tieKeys) cae dentro del tramo. */

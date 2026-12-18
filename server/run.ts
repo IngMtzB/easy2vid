@@ -35,10 +35,18 @@ export function makeRunner(home: string, store: Store, edits: Edits, deps: Deps)
 
     if (job.type === "export") {
       // Antes de exportar se calculan las siluetas que falten: sin ellas, un motion de atrás saldría al frente.
-      await ensureMattes(dir, await readEdit(dir), deps.matte, signal, matteProgress);
+      const edit = await readEdit(dir); // una sola lectura: las siluetas y el render parten de la misma edición
+      await ensureMattes(dir, edit, deps.matte, signal, matteProgress);
       const images = await stageImages(store.projectPath(project.id), dir);
       onProgress(0, "exporting");
-      return (deps.render ?? exportVideo)(home, dir, { mattes: await readMattes(dir), images }, onProgress, signal);
+      return (deps.render ?? exportVideo)(
+        home,
+        dir,
+        edit,
+        { mattes: await readMattes(dir), images },
+        onProgress,
+        signal,
+      );
     }
 
     if (job.type === "matte") {

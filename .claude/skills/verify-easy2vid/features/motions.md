@@ -45,10 +45,15 @@ To put the preview at an exact time, use `browser_evaluate` on the slider `Posic
 - **Undo and reload.** `Deshacer` reverts the last motion change. `location.reload()` keeps the motions, the colour and the switches.
 - **Stored.** `edit.json` has `motions[]` (`type`, `start`, `end` in the original's clock, `layer`, `zone`, `size`, `fields`, `on`, `edited`, `source`, `reason`) and `motionStyle` (`accent`, `on`).
 
+- **Subtitle band.** With subtitles on, a `Frente` motion in a bottom zone (`Abajo`, `Abajo a la izquierda`, `Abajo a la derecha`, or `Centro` when it is tall) is placed above the subtitle line, not over it, in 9:16 and 16:9 (`Tarjeta`, `Grande`, `Abajo`). A `Pantalla completa` scene or image keeps the subtitles on top.
+- **Long text.** A title of 3 words with a long word, three long phrases in `Texto lateral`, a card with four long items, a long `Etiqueta` and a scene with four steps all show whole, in both formats: words are not cut off and are not broken by letter.
+- **Switches at once.** `Mostrar motions` and a motion's checkbox change as soon as you click them. Two quick clicks (the master switch and a motion's) are both saved; if saving fails, the box goes back.
+- **Panel width.** At 1280x800 the five tabs wrap to a second row (`Exportar` is complete) and the Motions fields stay inside the column.
+
 ## Gotchas
 
 - Text fields and the colour save a moment after typing or when the field loses focus; the number fields save with Enter or on leaving.
 - The list of `Motions` and the checkboxes use the type name and the start time, so two motions with the same type and time have the same name.
 - The preview rebuilds on every change. Wait about 2 seconds before a screenshot.
 - A motion's times are the original's clock; the timeline's playhead and `Posición` are the final video's.
-- Exports with motions take about 3 times longer than without (see [exportar](./exportar.md)).
+- Exports with motions take about as long as without (see [exportar](./exportar.md)).

@@ -34,14 +34,13 @@ function failure(body: string): RequestError {
 }
 
 async function send(path: string, method: string, body?: object): Promise<Response> {
-  const init =
-    body === undefined && method === "GET"
-      ? undefined
-      : {
-          method,
-          headers: { "Content-Type": "application/json" },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        };
+  // Sin cuerpo no se manda tipo de contenido: Fastify rechaza un JSON vacío (un DELETE daba 400).
+  const init: RequestInit | undefined =
+    body === undefined
+      ? method === "GET"
+        ? undefined
+        : { method }
+      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const response = await fetch(path, init).catch((cause) => {
     throw new RequestError("network", String(cause));
   });

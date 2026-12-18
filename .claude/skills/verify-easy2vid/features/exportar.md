@@ -36,7 +36,7 @@ Preconditions:
 
 ## Gotchas
 
-- Motions have CSS animations and every animation makes the render about 3 times slower (the synthetic clip took about 4 minutes in 9:16 against 72 s without motions; Persona, 4 s, about 50 s after its silhouette). Wait with `time` of 30 and poll.
+- The render runs with `HF_FAST_CAPTURE_CSSFX`, so motions do not slow it: the synthetic clip took about 74 s in 9:16; Persona, 4 s, about 37 s after its silhouette. Wait with `time` of 30 and poll.
 - The percentage stays still while the render prepares (30 seconds at 0 % or 25 % is normal) and then advances.
 - One heavy job at a time: transcribing, cutting and exporting wait for each other, and a second export shows `En espera de otro trabajo`.
 - The first export on a machine can download a headless Chrome, which takes longer.

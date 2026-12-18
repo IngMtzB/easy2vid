@@ -12,7 +12,14 @@ import { buildMotionsPrompt, keptWords, proposalsToMotions, validateMotions } fr
 import { applyPatch } from "../server/patch.ts";
 import type { Cut, Edit, Motion, Word } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
-import { type Assets, matteCovers, missingStretches, neededStretches } from "../shared/motions.ts";
+import {
+  type Assets,
+  matteCovers,
+  missingStretches,
+  neededStretches,
+  subtitleBand,
+  zoneSpan,
+} from "../shared/motions.ts";
 import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 
 const base = newEdit({ file: "original.mp4", name: "c.mp4", duration: 30, width: 720, height: 1280, fps: 30 }, "9:16");
@@ -203,6 +210,86 @@ describe("la composición con motions", () => {
     test("si la imagen ya no existe, no se dibuja", () => {
       expect(shown(compositionHtml(withMotions([image]), { mattes: [], images: [] }))).toEqual([]);
     });
+  });
+});
+
+describe("tamaños de los motions", () => {
+  const f = (extra: object) => ({ ...motion().fields, ...extra });
+  const long = [
+    motion({ id: "a", type: "title", fields: f({ title: "Extraordinariamente grande hoy" }) }),
+    motion({
+      id: "b",
+      type: "side",
+      fields: f({
+        items: ["Primera frase bastante larga", "Segunda frase también larga", "Tercera frase igual de larga"],
+      }),
+    }),
+    motion({
+      id: "c",
+      type: "card",
+      fields: f({
+        title: "Cuatro cosas largas",
+        items: [
+          "Elemento número uno largo",
+          "Elemento número dos largo",
+          "Elemento tres largo",
+          "Elemento cuatro largo",
+        ],
+      }),
+    }),
+    motion({ id: "d", type: "stat", fields: f({ value: "1,234,567", label: "de litros de agua guardados al año" }) }),
+    motion({
+      id: "e",
+      type: "scene",
+      layer: "full",
+      fields: f({
+        kicker: "Capítulo",
+        title: "Un título largo para la escena",
+        items: ["Paso uno", "Paso dos", "Paso tres", "Paso cuatro"],
+      }),
+    }),
+  ];
+
+  test.each(["9:16", "16:9"] as const)(
+    "en %s ningún tope es un porcentaje de un contenedor que se ajusta a su contenido",
+    (format) => {
+      const html = compositionHtml(withMotions(long, { format }));
+      // Un `max-width: 46%` dentro de un contenedor del tamaño de su contenido se aplicaba a la propia frase y la rompía por letras.
+      expect(html.match(/<body>[\s\S]*<\/body>/)?.[0]).not.toMatch(/(?:max-)?width:\s*\d+(?:\.\d+)?%/);
+      const width = format === "9:16" ? 1080 : 1920;
+      const side = html.match(/class="mo-side" style="[^"]*max-width:(\d+)px/);
+      expect(Number(side?.[1])).toBe(Math.round(width * (format === "9:16" ? 0.78 : 0.46)));
+      expect(html).not.toContain("overflow-wrap: anywhere");
+    },
+  );
+
+  test("un motion abajo se aparta de la franja de subtítulos, y arriba y al centro también", () => {
+    const sub = {
+      ...base.subtitles,
+      groups: [{ id: "g", cover: { start: 0, end: 20 }, start: 5, end: 8, words: [], edited: false }],
+    };
+    const band = subtitleBand({ subtitles: sub }, { start: 5, end: 8 }, 1920, 1080);
+    expect(band?.start).toBeCloseTo(0.78 * 1920 - 1080 * 0.095, 0);
+    expect(subtitleBand({ subtitles: sub }, { start: 10, end: 12 }, 1920, 1080)).toBeNull(); // ningún subtítulo coincide
+    const [, bottom] = zoneSpan("b", band, 1920, 76);
+    expect(bottom).toBeLessThanOrEqual(band?.start ?? 0);
+    const [top, down] = zoneSpan("c", band, 1920, 76);
+    expect(top + down).toBeCloseTo(1920, 0); // el centro sigue centrado
+    expect(down).toBeLessThanOrEqual(band?.start ?? 0);
+    expect(zoneSpan("t", band, 1920, 76)[0]).toBe(76);
+    // Con la franja arriba, lo de arriba baja de ella.
+    const high = subtitleBand(
+      { subtitles: { ...sub, style: { ...sub.style, y: 0.14 } } },
+      { start: 5, end: 8 },
+      1920,
+      1080,
+    );
+    expect(zoneSpan("t", high, 1920, 76)[0]).toBeGreaterThanOrEqual(high?.end ?? 0);
+    const html = compositionHtml(
+      withMotions([motion({ type: "card", zone: "b", fields: f({ title: "T", items: ["a"] }) })], { subtitles: sub }),
+    );
+    const padding = Number(html.match(/class="mo-zone" style="[^"]*padding-bottom:(\d+)px/)?.[1]);
+    expect(1920 - padding).toBeLessThanOrEqual(band?.start ?? 0);
   });
 });
 
@@ -544,7 +631,8 @@ describe("siluetas", () => {
         order.push(`matte ${start}-${end}`);
         await writeFile(out, "webm");
       },
-      render: async (_home, _dir, assets, onProgress) => {
+      render: async (_home, _dir, edit, assets, onProgress) => {
+        order.push(`edit ${edit.motions.length}`);
         order.push(`render ${assets.mattes.length}`);
         onProgress(1);
       },
@@ -556,7 +644,7 @@ describe("siluetas", () => {
 
       expect((await v.job("export")).status).toBe("done");
       // Primero la silueta, luego el render, con la silueta ya lista.
-      expect(order).toEqual(["matte 4.5-8.5", "render 1"]);
+      expect(order).toEqual(["matte 4.5-8.5", "edit 1", "render 1"]);
       const ready = t.json(await t.call("GET", `/api/videos/${v.id}/mattes`)) as { file: string }[];
       expect(ready).toHaveLength(1);
       const html = (await t.call("GET", `/api/videos/${v.id}/composition/`)).body.toString();
@@ -567,7 +655,7 @@ describe("siluetas", () => {
       order.length = 0;
       await v.job("export");
       expect((await v.job("matte")).status).toBe("done");
-      expect(order).toEqual(["render 1"]);
+      expect(order).toEqual(["edit 1", "render 1"]);
 
       // Un motion nuevo detrás, fuera de lo calculado: solo se calcula lo que falta.
       await v.patchEdit({

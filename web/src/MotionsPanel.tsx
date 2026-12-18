@@ -98,23 +98,34 @@ export function MotionsPanel({
   const waiting = edit.motionStyle.on
     ? edit.motions.filter((m) => m.on && m.layer === "behind" && !isBehind(m, mattes))
     : [];
+  // La lista se arma con la edición vigente cuando el cambio sale, no con la del último dibujo.
   const change = (id: string, changes: Partial<Omit<Motion, "fields">> & { fields?: Partial<MotionFields> }) =>
-    state.patch({ motions: edit.motions.map((m) => (m.id === id ? { ...m, ...changes } : m)) });
+    state.patch((latest) => ({ motions: latest.motions.map((m) => (m.id === id ? { ...m, ...changes } : m)) }));
+  // Los interruptores muestran su estado nuevo al instante y vuelven al guardado si no se pudo guardar.
+  const [shownOn, setShownOn] = useState<Record<string, boolean>>({});
+  const flip = async (key: string, on: boolean, save: () => Promise<boolean>) => {
+    setShownOn((s) => ({ ...s, [key]: on }));
+    await save();
+    setShownOn(({ [key]: _gone, ...rest }) => rest);
+  };
   const accent = useDelayed((value: string) => state.patch({ motionStyle: { accent: value } }), 400);
   const [accentValue, setAccentValue] = useState(edit.motionStyle.accent);
   useEffect(() => setAccentValue(edit.motionStyle.accent), [edit.motionStyle.accent]);
 
   const add = async () => {
-    const before = new Set(edit.motions.map((m) => m.id));
+    let before = new Set<string>();
     const { duration } = edit.source;
     const start = Math.min(Math.round(sourceTime * 10) / 10, Math.max(0, duration - 1));
     const end = Math.min(duration, start + (type === "scene" ? 4 : 3));
     const layer = LAYERS_OF[type][0];
-    const saved = await state.patch({
-      motions: [
-        ...edit.motions,
-        { type, start, end, layer, fields: sample(type, t, images[0]?.id ?? ""), on: true, reason: "" },
-      ],
+    const saved = await state.patch((latest) => {
+      before = new Set(latest.motions.map((m) => m.id));
+      return {
+        motions: [
+          ...latest.motions,
+          { type, start, end, layer, fields: sample(type, t, images[0]?.id ?? ""), on: true, reason: "" },
+        ],
+      };
     });
     if (saved) onSelect(state.latest().motions.find((m) => !before.has(m.id))?.id ?? null);
   };
@@ -149,8 +160,10 @@ export function MotionsPanel({
         <label className="switch">
           <input
             type="checkbox"
-            checked={edit.motionStyle.on}
-            onChange={(e) => state.patch({ motionStyle: { on: e.target.checked } })}
+            checked={shownOn.all ?? edit.motionStyle.on}
+            onChange={(e) =>
+              void flip("all", e.target.checked, () => state.patch({ motionStyle: { on: e.target.checked } }))
+            }
           />
           {t.motionsOn}
         </label>
@@ -385,7 +398,7 @@ export function MotionsPanel({
           <button
             type="button"
             onClick={() => {
-              state.patch({ motions: edit.motions.filter((m) => m.id !== motion.id) });
+              void state.patch((latest) => ({ motions: latest.motions.filter((m) => m.id !== motion.id) }));
               onSelect(null);
             }}
           >
@@ -423,7 +436,12 @@ export function MotionsPanel({
                 <button
                   type="button"
                   aria-label={`${t.deleteImage}: ${t.imageOf(i + 1)}`}
-                  onClick={() => void api.deleteImage(project.id, image.id).then(loadImages, () => {})}
+                  onClick={() =>
+                    void api
+                      .deleteImage(project.id, image.id)
+                      .then(loadImages)
+                      .catch((e) => setImageError(errorCode(e)))
+                  }
                 >
                   {t.deleteImage}
                 </button>
@@ -445,8 +463,8 @@ export function MotionsPanel({
               <input
                 type="checkbox"
                 aria-label={t.motionSwitch(typeName(m), precise(m.start))}
-                checked={m.on}
-                onChange={(e) => change(m.id, { on: e.target.checked })}
+                checked={shownOn[m.id] ?? m.on}
+                onChange={(e) => void flip(m.id, e.target.checked, () => change(m.id, { on: e.target.checked }))}
               />
               <div>
                 <span className="badge">{typeName(m)}</span>

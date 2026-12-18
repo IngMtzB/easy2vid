@@ -60,8 +60,14 @@ export function useVideo(video: Video) {
     [adopt, reload],
   );
   const patch = useCallback(
-    (changes: Omit<EditPatch, "revision">) =>
-      change(() => api.patchEdit(video.id, { ...changes, revision: current.current.revision })),
+    /** Una función recibe la edición vigente cuando le toca salir, no la de cuando se pidió: dos cambios seguidos no se pisan. */
+    (changes: Omit<EditPatch, "revision"> | ((latest: Edit) => Omit<EditPatch, "revision">)) =>
+      change(() =>
+        api.patchEdit(video.id, {
+          ...(typeof changes === "function" ? changes(current.current) : changes),
+          revision: current.current.revision,
+        }),
+      ),
     [change, video.id],
   );
   const undo = useCallback(() => change(() => api.undo(video.id)), [change, video.id]);

@@ -421,6 +421,7 @@ textarea {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--line);
@@ -440,6 +441,21 @@ textarea {
 .tab-body {
   display: grid;
   gap: 12px;
+  min-width: 0;
+}
+/* Sin esto un campo, un fieldset o una fila de botones ensancha la columna más allá del panel. */
+.tab-body > *,
+fieldset {
+  min-width: 0;
+}
+.tab-body .row,
+.tab-body .positions {
+  flex-wrap: wrap;
+}
+.tab-body select,
+.tab-body input[type="text"],
+.tab-body textarea {
+  max-width: 100%;
 }
 .words {
   line-height: 1.9;
