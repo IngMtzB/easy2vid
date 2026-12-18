@@ -104,19 +104,19 @@ export function motionsCss(width: number, height: number, accent: string): strin
 .mo-big { font-family: "Arial Black", "Segoe UI Black", Impact, "Helvetica Neue", sans-serif; font-weight: 900; text-transform: uppercase; line-height: .98; letter-spacing: -.01em; color: #fff; text-shadow: 0 ${px(u * 0.008)} ${px(u * 0.03)} rgba(0,0,0,.55); }
 .mo-big .w { display: block; }
 .mo-big .w:nth-child(even) { color: var(--a); }
-.mo-side .si { font-weight: 800; color: #fff; background: rgba(8,10,14,.62); border-left: ${px(u * 0.012)} solid var(--a); padding: ${px(u * 0.014)} ${px(u * 0.03)}; border-radius: ${px(u * 0.012)}; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: break-word; }
+.mo-side .si { font-weight: 800; color: #fff; background: rgba(8,10,14,.62); border-left: ${px(u * 0.012)} solid var(--a); padding: ${px(u * 0.014)} ${px(u * 0.03)}; border-radius: ${px(u * 0.012)}; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .mo-card .box { background: rgba(14,16,22,.92); border-top: ${px(u * 0.008)} solid var(--a); border-radius: ${px(u * 0.03)}; padding: ${px(u * 0.04)}; color: #fff; box-shadow: 0 ${px(u * 0.02)} ${px(u * 0.06)} rgba(0,0,0,.45); box-sizing: border-box; }
-.mo-card h3, .mo-scene h2 { margin: 0 0 ${px(u * 0.02)}; overflow-wrap: break-word; }
+.mo-card h3, .mo-scene h2 { margin: 0 0 ${px(u * 0.02)}; overflow-wrap: anywhere; }
 .mo-card h3 { color: var(--a); font-weight: 900; }
-.mo-card .it { display: flex; gap: ${px(u * 0.02)}; align-items: baseline; font-weight: 700; margin-top: ${px(u * 0.014)}; overflow-wrap: break-word; }
+.mo-card .it { display: flex; gap: ${px(u * 0.02)}; align-items: baseline; font-weight: 700; margin-top: ${px(u * 0.014)}; overflow-wrap: anywhere; }
 .mo-card .it::before { content: ""; flex: none; width: ${px(u * 0.022)}; height: ${px(u * 0.022)}; border-radius: 50%; background: var(--a); }
 .mo-stat .v { color: var(--a); }
-.mo-stat .l { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #fff; text-shadow: 0 ${px(u * 0.006)} ${px(u * 0.02)} rgba(0,0,0,.6); overflow-wrap: break-word; }
+.mo-stat .l { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #fff; text-shadow: 0 ${px(u * 0.006)} ${px(u * 0.02)} rgba(0,0,0,.6); overflow-wrap: anywhere; }
 .mo-scene .bg { animation: mo-fade ${sec(OUT)}s ease-out both; position: absolute; inset: 0; background: radial-gradient(120% 80% at 85% 10%, color-mix(in srgb, var(--a) 28%, #0b0d12) 0%, #0b0d12 60%); }
 .mo-scene .bg::after { content: ""; position: absolute; left: ${pad}px; top: ${pad}px; width: ${px(u * 0.12)}; height: ${px(u * 0.012)}; background: var(--a); }
-.mo-scene .k { color: var(--a); font-weight: 800; text-transform: uppercase; letter-spacing: .18em; overflow-wrap: break-word; }
+.mo-scene .k { color: var(--a); font-weight: 800; text-transform: uppercase; letter-spacing: .18em; overflow-wrap: anywhere; }
 .mo-scene h2 { color: #fff; }
-.mo-scene .it { display: flex; gap: ${px(u * 0.025)}; align-items: center; color: #fff; font-weight: 700; margin-top: ${px(u * 0.022)}; overflow-wrap: break-word; }
+.mo-scene .it { display: flex; gap: ${px(u * 0.025)}; align-items: center; color: #fff; font-weight: 700; margin-top: ${px(u * 0.022)}; overflow-wrap: anywhere; }
 .mo-scene .n { flex: none; display: grid; place-items: center; width: ${px(u * 0.07)}; height: ${px(u * 0.07)}; border-radius: 50%; background: var(--a); color: #0b0d12; font-weight: 900; }
 .mo-img img { display: block; object-fit: contain; border-radius: ${px(u * 0.025)}; box-shadow: 0 ${px(u * 0.02)} ${px(u * 0.06)} rgba(0,0,0,.5); border: ${px(u * 0.008)} solid var(--a); background: #0b0d12; }
 .mo-imgfull .bg { position: absolute; inset: 0; background: #0b0d12; }
@@ -297,11 +297,11 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     const value = fit(f.value.length, u * 0.3 * scale, 0.7);
     const maxW = width * 0.88;
     const label = Math.round(u * 0.05 * scale);
-    const v = wrap(f.value.toUpperCase(), maxW, value, { black: true });
+    const v = wrap(f.value.toUpperCase(), maxW, value, { black: true, keep: true });
     const l = wrap(f.label.toUpperCase(), maxW, label, { spacing: 0.08 });
     const nat = { w: Math.max(v.widest, l.widest), h: v.lines * value * 0.98 + l.lines * label * LINE };
     return zone(
-      `<div class="mo-stat" style="max-width:${px(maxW)}"><div class="mo-big v" data-no-timeline style="font-size:${value}px;${anim("mo-zoom", 0)}">${clean(f.value)}</div><div class="l" data-no-timeline style="font-size:${label}px;${anim("mo-rise", 0.25)}">${clean(f.label)}</div></div>`,
+      `<div class="mo-stat" style="max-width:${px(Math.max(maxW, v.widest))}"><div class="mo-big v" data-no-timeline style="font-size:${value}px;${anim("mo-zoom", 0)}">${clean(f.value)}</div><div class="l" data-no-timeline style="font-size:${label}px;${anim("mo-rise", 0.25)}">${clean(f.label)}</div></div>`,
       nat,
     );
   }

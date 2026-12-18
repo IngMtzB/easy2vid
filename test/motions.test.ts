@@ -12,6 +12,7 @@ import { buildMotionsPrompt, keptWords, proposalsToMotions, validateMotions } fr
 import { applyPatch } from "../server/patch.ts";
 import type { Cut, Edit, Motion, Word } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
+import { wrap } from "../shared/motionFit.ts";
 import {
   type Assets,
   fitIn,
@@ -261,7 +262,6 @@ describe("tamaños de los motions", () => {
       const width = format === "9:16" ? 1080 : 1920;
       const side = html.match(/class="mo-side" style="[^"]*max-width:(\d+)px/);
       expect(Number(side?.[1])).toBe(Math.round(width * (format === "9:16" ? 0.78 : 0.46)));
-      expect(html).not.toContain("overflow-wrap: anywhere");
     },
   );
 
@@ -355,6 +355,55 @@ describe("tamaños de los motions", () => {
               // Se achica en vez de recortarse, y nunca a algo ilegible.
               const k = Number(html.match(/transform:scale\(([\d.]+)\)/)?.[1] ?? 1);
               expect(k, at).toBeGreaterThan(0.25);
+            }
+    },
+  );
+
+  const unbreakable = [
+    "contacto@miempresaincreible.com",
+    "https://miempresaincreible.com/registro",
+    "#EmprendimientoDigitalMexicano2026",
+    "A".repeat(40),
+  ];
+
+  test("las palabras sin espacios se parten donde el motion las mide, no empujan el contenido fuera del cuadro", () => {
+    // El CSS que parte la palabra (en un contenedor flex `break-word` no basta: el mínimo no baja de la palabra entera).
+    const css = compositionHtml(withMotions([filled[2] as Motion])).match(/<style>[\s\S]*?<\/style>/)?.[0] ?? "";
+    for (const sel of [".mo-card .it", ".mo-scene .it", ".mo-scene .k", ".mo-stat .l", ".mo-side .si"])
+      expect(css, sel).toMatch(
+        new RegExp(`${sel.replace(".", "\\.").replace(" .", " \\.")}[^}]*overflow-wrap: anywhere`),
+      );
+    expect(css).not.toContain("break-word");
+    // Una palabra más larga que la línea ocupa varias líneas, como las ve el navegador.
+    expect(wrap("A".repeat(40), 300, 40).lines).toBeGreaterThan(2);
+    expect(wrap("ab cd", 1000, 40).lines).toBe(1);
+  });
+
+  test.each(["9:16", "16:9"] as const)(
+    "en %s una palabra sin espacios en cualquier campo de cualquier tipo se mide y cabe en el cuadro",
+    (format) => {
+      const height = format === "9:16" ? 1920 : 1080;
+      for (const word of unbreakable)
+        for (const m of [
+          motion({ id: "a", type: "title", fields: f({ title: word.slice(0, 40) }) }),
+          motion({ id: "b", type: "side", fields: f({ items: [word, word, word] }) }),
+          motion({ id: "c", type: "card", fields: f({ title: word, items: [word, `Correo: ${word}`, word, word] }) }),
+          motion({ id: "d", type: "stat", fields: f({ value: "-50%", label: word }) }),
+          motion({
+            id: "e",
+            type: "scene",
+            layer: "full",
+            fields: f({ kicker: word, title: word, items: [word, `Correo: ${word}`, word, word] }),
+          }),
+        ])
+          for (const size of sizes)
+            for (const zone of zones) {
+              const html = compositionHtml(withMotions([{ ...m, size, zone }], { format }));
+              const at = `${format} ${m.type} ${size} ${zone} ${word}`;
+              const top = Number(html.match(/class="mo-zone" style="[^"]*padding-top:(-?\d+)px/)?.[1] ?? 0);
+              const bottom = Number(html.match(/class="mo-zone" style="[^"]*padding-bottom:(-?\d+)px/)?.[1] ?? 0);
+              expect(height - top - bottom, at).toBeGreaterThan(height * 0.15);
+              expect(Number(html.match(/transform:scale\(([\d.]+)\)/)?.[1] ?? 1), at).toBeGreaterThan(0.25);
             }
     },
   );
