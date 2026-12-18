@@ -19,7 +19,7 @@ A user reads the subtitles that came from the transcript, with the spoken word h
 
 Preconditions:
 
-- The clip imported and transcribed, as in [transcripcion](./transcripcion.md). 27 subtitles are listed.
+- The clip imported and transcribed, as in [transcripcion](./transcripcion.md). The list `Subtítulos` (and the row in the `Línea de tiempo`) has **27** lines right after transcribing and also after `Detectar silencios` (checked: the silences do not change the grouping). Cuts from the agent (`Buscar con el agente`, `Crear primera edición`) remove the lines they cut, so the number drops (22 in one run with Claude; the agent's answer varies, and an earlier dry run saw 26): count after a transcription alone, never after the agent, when a number is the claim.
 
 - **Active word.** Play the preview and take screenshots: the word being said has another color or a filled background, and the next one takes it over.
 - **Pick.** Choose a subtitle in the list (`Subtítulo en 0:04.5: hoy te cuento tres cosas`) or in the timeline's subtitle row. The preview jumps to a moment where it is visible (the text is on screen) and `Subtítulo elegido` shows its fields.

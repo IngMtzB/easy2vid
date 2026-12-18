@@ -23,7 +23,7 @@ Preconditions:
 - **Detect.** Choose `Detectar silencios`. The text `Duración final 0:33 de 0:37` appears (37.667 s minus the five pauses of 0.5 s or more, 5.9 s in all, minus 0.3 s of margin for each).
 - **List.** `Silencios (5)` is a checkbox and the list shows five cuts with the reason `Pausa de 0,6 s`, `Pausa de 1,5 s`, `Pausa de 0,6 s`, `Pausa de 2 s`, `Pausa de 1,2 s`. Their times match the `silence` segments of `fixtures/sintetico.json` shortened by `Margen (s)` (0.15) on each side.
 - **Switch.** Untick `Silencios (5)`. The final duration returns to `0:37`, the cuts stay listed with a dashed border, and the preview's total is `0:37`. Tick it again: it drops again.
-- **One cut.** Untick the checkbox of a single cut (named `Cortar Silencios de 0:08.0 a 0:09.2`): its duration comes back, the others stay.
+- **One cut.** This is the control that toggles a cut: the checkbox of a single cut in the list of the tab `Cortes` (named `Cortar Silencios de 0:08.0 a 0:09.2`; the block in the timeline only selects it). Untick it: its duration comes back, the others stay.
 - **Margin.** Set `Margen (s)` to `0.4` and press Enter. The two pauses of 0.6 s stop being cut (they are shorter than the two margins) and the final duration grows to about `0:35`. `Pausa mínima (s)` at `1` leaves only the pauses of 1 s or more.
 - **Original.** `original.mp4` in the video folder has the same SHA-256 as the fixture after every step.
 
