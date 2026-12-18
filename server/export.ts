@@ -4,6 +4,7 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { compositionHtml } from "../shared/composition.ts";
+import type { Assets } from "../shared/motions.ts";
 import { AppError } from "./errors.ts";
 import { FFMPEG, FFPROBE, HYPERFRAMES_BIN } from "./media.ts";
 import { readEdit, renameRetrying, writeJson } from "./store.ts";
@@ -14,12 +15,13 @@ export const EXPORT_INFO = "export.json";
 export async function exportVideo(
   home: string,
   dir: string,
+  assets: Assets,
   onProgress: (progress: number) => void,
   signal: AbortSignal,
 ): Promise<void> {
   if (!existsSync(FFMPEG) || !existsSync(FFPROBE)) throw new AppError("tool_missing", "FFmpeg is not available");
   const edit = await readEdit(dir);
-  await writeFile(join(dir, "index.html"), compositionHtml(edit));
+  await writeFile(join(dir, "index.html"), compositionHtml(edit, assets));
   const partial = join(dir, "export.partial.mp4");
   // HyperFrames trabaja con los cuadros del video en la carpeta temporal, y si lo detienen los deja ahí.
   const work = join(home, "tmp", "render");

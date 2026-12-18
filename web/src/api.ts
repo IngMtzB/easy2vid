@@ -6,7 +6,9 @@ import type {
   Health,
   Job,
   JobType,
+  Matte,
   Project,
+  ProjectImage,
   ProjectSummary,
   Video,
 } from "../../shared/api.ts";
@@ -74,6 +76,20 @@ export const api = {
   startJob: (video: string, type: JobType, methods?: CutMethod[]) =>
     request<Job>(`/api/videos/${video}/jobs`, { type, ...(methods && { methods }) }),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
+  mattes: (video: string) => request<Matte[]>(`/api/videos/${video}/mattes`),
+  images: (project: string) => request<ProjectImage[]>(`/api/projects/${project}/images`),
+  uploadImage: async (project: string, file: File): Promise<ProjectImage> => {
+    const response = await fetch(`/api/projects/${project}/images`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    }).catch((cause) => {
+      throw new RequestError("network", String(cause));
+    });
+    if (!response.ok) throw failure(await response.text());
+    return response.json();
+  },
+  deleteImage: (project: string, id: string) => send(`/api/projects/${project}/images/${id}`, "DELETE").then(() => {}),
 };
 
 /** XMLHttpRequest y no fetch: fetch no informa cuánto se ha enviado. */

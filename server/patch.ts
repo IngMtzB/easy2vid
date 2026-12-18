@@ -12,6 +12,7 @@ import {
 import { mergeRanges } from "../shared/timeline.ts";
 import { mergeDetected } from "./cuts.ts";
 import { AppError } from "./errors.ts";
+import { patchMotionStyle, patchMotions } from "./motions.ts";
 import { silenceCuts, silenceReason } from "./silence.ts";
 import { newId } from "./store.ts";
 import { regroup } from "./subtitles.ts";
@@ -123,7 +124,13 @@ function checkStyle(style: Partial<SubtitleStyle>): Partial<SubtitleStyle> {
 }
 
 /** Aplica un cambio validado a una copia de edit.json. Si algo no es válido, nada cambia. */
-export function applyPatch(current: Edit, patch: EditPatch, language: Language): Edit {
+export function applyPatch(
+  current: Edit,
+  patch: EditPatch,
+  language: Language,
+  /** Las imágenes que existen en el proyecto, para los motions de imagen. */
+  images: ReadonlySet<string> = new Set(),
+): Edit {
   const edit = structuredClone(current);
   if (patch.cutTypes) {
     for (const [type, on] of Object.entries(patch.cutTypes)) {
@@ -148,6 +155,8 @@ export function applyPatch(current: Edit, patch: EditPatch, language: Language):
     edit.subtitles.groups = next;
   }
   if (patch.subtitleStyle) edit.subtitles.style = { ...edit.subtitles.style, ...checkStyle(patch.subtitleStyle) };
+  if (patch.motions) edit.motions = patchMotions(edit, patch.motions, images);
+  if (patch.motionStyle) edit.motionStyle = patchMotionStyle(edit, patch.motionStyle);
   if (patch.format !== undefined)
     edit.format = patch.format === "9:16" || patch.format === "16:9" ? patch.format : bad("unknown format");
   if (patch.crop !== undefined) edit.crop = num(patch.crop, 0, 1, "crop");

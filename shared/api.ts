@@ -58,6 +58,81 @@ export interface SubtitleGroup {
   edited: boolean;
 }
 
+export const MOTION_TYPES = ["title", "side", "card", "stat", "scene", "image"] as const;
+export type MotionType = (typeof MOTION_TYPES)[number];
+/** frente, detrás de la persona o a pantalla completa. */
+export const MOTION_LAYERS = ["front", "behind", "full"] as const;
+export type MotionLayer = (typeof MOTION_LAYERS)[number];
+/** Las capas que admite cada tipo; la primera es la de por defecto. */
+export const LAYERS_OF: Record<MotionType, readonly MotionLayer[]> = {
+  title: ["front", "behind"],
+  side: ["front", "behind"],
+  card: ["front"],
+  stat: ["front", "behind"],
+  scene: ["full"],
+  image: ["front", "full"],
+};
+/** Las nueve zonas, de arriba a abajo y de izquierda a derecha. */
+export const MOTION_ZONES = ["tl", "t", "tr", "l", "c", "r", "bl", "b", "br"] as const;
+export type MotionZone = (typeof MOTION_ZONES)[number];
+export const MOTION_SIZES = ["s", "m", "l"] as const;
+export type MotionSize = (typeof MOTION_SIZES)[number];
+/** Esquinas del recuadro de la cámara cuando una imagen cubre el cuadro. */
+export const CORNERS = ["tl", "tr", "bl", "br"] as const;
+export type Corner = (typeof CORNERS)[number];
+
+/** Límites de los textos: los valida el servidor y los usa la interfaz. */
+export const MOTION_LIMITS = {
+  title: 40,
+  kicker: 40,
+  item: 40,
+  value: 12,
+  label: 40,
+  titleWords: 3,
+  /** Cuántos elementos admite cada tipo: [mínimo, máximo]. */
+  items: { side: [1, 3], card: [0, 4], scene: [0, 4] } as Record<"side" | "card" | "scene", [number, number]>,
+} as const;
+
+export interface MotionFields {
+  /** Título gigante, título de la tarjeta o de la escena. */
+  title: string;
+  /** Antetítulo de la escena. */
+  kicker: string;
+  /** Frases del texto lateral, elementos de la tarjeta o pasos de la escena. */
+  items: string[];
+  /** La cifra del dato y su etiqueta. */
+  value: string;
+  label: string;
+  /** Id de una imagen del proyecto. */
+  image: string;
+  /** Dónde queda la cámara cuando la imagen cubre el cuadro. */
+  corner: Corner;
+}
+
+export interface Motion {
+  id: string;
+  type: MotionType;
+  /** Reloj del original, como todo en edit.json. */
+  start: number;
+  end: number;
+  layer: MotionLayer;
+  zone: MotionZone;
+  size: MotionSize;
+  fields: MotionFields;
+  on: boolean;
+  /** La persona lo tocó: repetir el paso del agente no lo reemplaza. */
+  edited: boolean;
+  source: "agent" | "manual";
+  reason: string;
+}
+
+export interface MotionStyle {
+  /** Color de acento de todos los motions, #rrggbb. */
+  accent: string;
+  /** Interruptor general: apagado, ningún motion se dibuja. */
+  on: boolean;
+}
+
 export interface Range {
   start: number;
   end: number;
@@ -98,6 +173,8 @@ export interface Edit {
     /** Lo que la persona quitó (reloj del original): no vuelve aunque cambien los cortes o se transcriba de nuevo. */
     removed: Range[];
   };
+  motions: Motion[];
+  motionStyle: MotionStyle;
 }
 
 export interface Project {
@@ -113,7 +190,7 @@ export interface ProjectSummary extends Project {
   videoCount: number;
 }
 
-export type JobType = "transcribe" | "cuts" | "export";
+export type JobType = "transcribe" | "cuts" | "motions" | "matte" | "export";
 export type CutMethod = "silence" | "agent";
 
 export interface Job {
@@ -160,6 +237,17 @@ export interface EditPatch {
   restoreSubtitles?: boolean;
   format?: Format;
   crop?: number;
+  /** La lista completa: lo que lleva un id conocido se cambia, lo que no, se agrega; lo que falta se quita. */
+  motions?: (Partial<Omit<Motion, "fields">> & { fields?: Partial<MotionFields> })[];
+  motionStyle?: Partial<MotionStyle>;
+}
+
+/** Tramos del original con silueta lista, y el archivo de cada uno. */
+export interface Matte extends Range {
+  file: string;
+}
+export interface ProjectImage {
+  id: string;
 }
 
 export type ErrorCode =
@@ -181,6 +269,9 @@ export type ErrorCode =
   | "transcribe_failed"
   | "provider_missing"
   | "provider_failed"
+  | "unsupported_image"
+  | "image_too_big"
+  | "matte_failed"
   | "internal";
 
 export interface ApiError {

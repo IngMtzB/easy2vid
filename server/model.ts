@@ -1,4 +1,5 @@
 import type { Edit, Project } from "../shared/api.ts";
+import { DEFAULT_ACCENT } from "../shared/motions.ts";
 import { coverOf } from "../shared/subtitles.ts";
 import { AppError } from "./errors.ts";
 
@@ -13,6 +14,8 @@ const blank = (): Omit<Edit, "version" | "revision" | "createdAt" | "source" | "
   cutTypes: { silence: true, retake: true, filler: true, loose: true, manual: true },
   silence: { ...DEFAULT_SILENCE, found: null },
   subtitles: { style: { ...DEFAULT_SUBTITLE_STYLE }, groups: [], removed: [] },
+  motions: [],
+  motionStyle: { accent: DEFAULT_ACCENT, on: true },
 });
 
 export function newEdit(source: Edit["source"], format: Edit["format"]): Edit {
@@ -40,7 +43,14 @@ export function migrateEdit(raw: Omit<Partial<Edit>, "version"> & { version?: nu
           : { start: g.start, end: g.end },
     };
   });
-  return { ...base, ...raw, subtitles: { ...subtitles, groups }, version: 2 } as Edit;
+  return {
+    ...base,
+    ...raw,
+    subtitles: { ...subtitles, groups },
+    // Los edit.json anteriores no traen motions: se abren sin ninguno y nada más cambia.
+    motionStyle: { ...base.motionStyle, ...raw.motionStyle },
+    version: 2,
+  } as Edit;
 }
 
 export function projectDefaults(raw: Partial<Project> & Pick<Project, "id" | "name" | "createdAt">): Project {

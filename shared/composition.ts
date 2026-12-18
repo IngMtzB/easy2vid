@@ -1,4 +1,5 @@
 import type { Edit, Format } from "./api.ts";
+import { type Assets, motionsCss, motionsHtml, NO_ASSETS, shownMotions } from "./motions.ts";
 import { escapeHtml, subtitlesCss, subtitlesHtml } from "./subtitles.ts";
 import { editKept, finalDuration } from "./timeline.ts";
 
@@ -31,7 +32,7 @@ export function freeAxis({ source, format }: Pick<Edit, "source" | "format">): "
 const FADE = 0.012;
 
 /** Convierte edit.json en la composición de HyperFrames. La usan igual la vista previa y la exportación. */
-export function compositionHtml(edit: Edit): string {
+export function compositionHtml(edit: Edit, assets: Assets = NO_ASSETS): string {
   const { source, format } = edit;
   const { width, height } = OUTPUT_SIZE[format];
   const kept = editKept(edit);
@@ -54,11 +55,12 @@ export function compositionHtml(edit: Edit): string {
 <style>
 body { margin: 0; background: #000; }
 #root { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: #000; }
-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: ${sec(edit.crop * 100)}% ${sec(edit.crop * 100)}%; }${subtitlesCss(width, height)}</style>
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: ${sec(edit.crop * 100)}% ${sec(edit.crop * 100)}%; }${subtitlesCss(width, height)}${shownMotions(edit).length ? motionsCss(width, height, edit.motionStyle.accent) : ""}</style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-width="${width}" data-height="${height}" data-duration="${sec(duration)}" data-fps="${outputFps(source.fps)}">
 ${clips}
+${motionsHtml(edit, kept, assets, source.file)}
 ${subtitlesHtml(edit, kept)}
 </div>
 </body>

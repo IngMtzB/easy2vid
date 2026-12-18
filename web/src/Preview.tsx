@@ -29,15 +29,20 @@ export interface PreviewHandle {
 }
 
 const SETTLE = 300;
+/** Lo que se espera a que cargue un cambio antes de avisar que la vista previa quedó atrás. */
+const PATIENCE = 8000;
 
 export function Preview({
   videoId,
   edit,
+  version,
   onTime,
   handle,
 }: {
   videoId: string;
   edit: Edit;
+  /** Cambia con cada revisión de edit.json y cada silueta nueva: lo que hace falta volver a cargar. */
+  version: number;
   onTime: (finalTime: number) => void;
   handle: Ref<PreviewHandle>;
 }) {
@@ -45,7 +50,7 @@ export function Preview({
   // Dos reproductores: el que se ve y el que carga la revisión nueva sin que se note. Cuando el nuevo está listo
   // y en el mismo instante, se cambia (sin pantalla de carga ni parpadeo).
   const players = useRef(new Map<number, HyperframesPlayer>());
-  const [shown, setShown] = useState(edit.revision);
+  const [shown, setShown] = useState(version);
   // La revisión que carga detrás. Abre en el 0 y se mueve al momento actual cuando ya está lista: así su primer tramo
   // termina de cargar y el reproductor no se queda 8 s esperando un medio que dejó de pedir.
   const [pending, setPending] = useState<number | null>(null);
@@ -54,9 +59,9 @@ export function Preview({
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
-  const live = useRef({ shown, time, playing, duration: 0, revision: edit.revision });
+  const live = useRef({ shown, time, playing, duration: 0, revision: version });
   const duration = useMemo(() => finalDuration(editKept(edit)), [edit]);
-  live.current = { shown, time, playing, duration, revision: edit.revision };
+  live.current = { shown, time, playing, duration, revision: version };
   const { fps } = edit.source;
   const active = () => players.current.get(live.current.shown);
 
@@ -73,7 +78,7 @@ export function Preview({
     if (live.current.revision !== live.current.shown) setPending(live.current.revision);
   };
   // Varias ediciones seguidas: solo importa la última; la que cargaba se descarta.
-  useEffect(load, [edit.revision]);
+  useEffect(load, [version]);
 
   /** El cuadro de ese instante ya se puede ver: los medios que lo cubren tienen datos y no están buscando. */
   const showsFrame = (player: HyperframesPlayer, at: number) => {
@@ -134,12 +139,14 @@ export function Preview({
     setStale(true);
   };
 
-  // Si la nueva no llega a poder mostrarse, no se espera para siempre: el viejo se queda y se avisa.
+  // Si la nueva no llega a poder mostrarse, no se espera para siempre: el viejo se queda y se avisa. El reloj corre desde
+  // que se empieza a esperar, no se reinicia con cada cambio nuevo, y queda holgado dentro de los 10 s.
+  const waiting = pending !== null;
   useEffect(() => {
-    if (pending === null) return;
-    const timer = setTimeout(() => failStandby(pending), 10_000);
+    if (!waiting) return;
+    const timer = setTimeout(() => failStandby(live.current.revision), PATIENCE);
     return () => clearTimeout(timer);
-  }, [pending]);
+  }, [waiting]);
 
   const onPainted = (revision: number) => {
     if (revision !== live.current.shown) return void swap(revision);

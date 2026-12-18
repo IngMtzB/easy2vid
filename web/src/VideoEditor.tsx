@@ -7,13 +7,14 @@ import { ErrorNote } from "./ErrorNote.tsx";
 import { ExportPanel } from "./ExportPanel.tsx";
 import { useT } from "./i18n.ts";
 import { JobNote } from "./JobNote.tsx";
+import { MotionsPanel } from "./MotionsPanel.tsx";
 import { Preview, type PreviewHandle } from "./Preview.tsx";
 import { SubtitlesPanel } from "./SubtitlesPanel.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { isActive, useVideo } from "./useVideo.ts";
 
-type Tab = "transcript" | "cuts" | "subtitles" | "export";
+type Tab = "transcript" | "cuts" | "subtitles" | "motions" | "export";
 
 /** Lo que se ve de un video: la barra de acciones, la vista previa y el panel de lo seleccionado. */
 export function VideoEditor({ video, project, health }: { video: Video; project: Project; health: Health | null }) {
@@ -24,6 +25,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const [finalTime, setFinalTime] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const [selectedMotion, setSelectedMotion] = useState<string | null>(null);
   const kept = useMemo(() => editKept(state.edit), [state.edit]);
   const { duration } = state.edit.source;
   const sourceTime = finalToSource(kept, finalTime);
@@ -36,11 +38,22 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
     const group = state.edit.subtitles.groups.find((g) => g.id === id);
     if (group) preview.current?.seek(groupMoment(group, kept));
   };
+  // Igual con un motion: la vista previa va a un momento en que se ve, ya con su entrada hecha.
+  const showMotion = (id: string | null) => {
+    setSelectedMotion(id);
+    if (id === null) return;
+    setTab("motions");
+    const motion = state.edit.motions.find((m) => m.id === id);
+    if (!motion) return;
+    const [at, to] = [sourceToFinal(kept, motion.start), sourceToFinal(kept, motion.end)];
+    preview.current?.seek(at + Math.min(0.8, Math.max(0, (to - at) / 2)));
+  };
   const busy = Object.values(state.jobs).some(isActive);
   const tabs: { id: Tab; label: string }[] = [
     { id: "transcript", label: t.tabTranscript },
     { id: "cuts", label: t.tabCuts },
     { id: "subtitles", label: t.tabSubtitles },
+    { id: "motions", label: t.tabMotions },
     { id: "export", label: t.tabExport },
   ];
 
@@ -56,7 +69,13 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           </button>
           {state.error && <ErrorNote code={state.error} />}
         </div>
-        <Preview videoId={video.id} edit={state.edit} onTime={setFinalTime} handle={preview} />
+        <Preview
+          videoId={video.id}
+          edit={state.edit}
+          version={state.edit.revision * 10000 + state.mattes.length}
+          onTime={setFinalTime}
+          handle={preview}
+        />
         <Timeline
           edit={state.edit}
           kept={kept}
@@ -65,6 +84,8 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           onSelect={setSelected}
           selectedGroup={selectedGroup}
           onSelectGroup={showGroup}
+          selectedMotion={selectedMotion}
+          onSelectMotion={showMotion}
           onSeek={seekSource}
           onMove={(id, range) =>
             state.patch({ cuts: state.edit.cuts.map((c) => (c.id === id ? { ...c, ...range } : c)) })
@@ -92,7 +113,10 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
           (job) =>
             job.type !== "export" &&
             !(job.type === "transcribe" && tab === "transcript") &&
-            !(job.type === "cuts" && tab === "cuts") && <JobNote key={job.id} job={job} />,
+            !(job.type === "cuts" && tab === "cuts") &&
+            !((job.type === "motions" || job.type === "matte") && tab === "motions") && (
+              <JobNote key={job.id} job={job} />
+            ),
         )}
       </div>
       <aside className="panel">
@@ -127,6 +151,15 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
             />
           )}
           {tab === "subtitles" && <SubtitlesPanel state={state} selected={selectedGroup} onSelect={showGroup} />}
+          {tab === "motions" && (
+            <MotionsPanel
+              state={state}
+              project={project}
+              selected={selectedMotion}
+              onSelect={showMotion}
+              sourceTime={sourceTime}
+            />
+          )}
           {tab === "export" && <ExportPanel videoId={video.id} state={state} />}
         </div>
       </aside>
