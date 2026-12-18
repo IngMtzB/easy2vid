@@ -183,6 +183,9 @@ const es = {
   imageOf: (n: number) => `Imagen ${n}`,
   chooseImage: "Imagen del motion",
   deleteImage: "Borrar imagen",
+  charsLimit: (n: number, max: number) => `${n} de ${max} caracteres`,
+  linesLimit: (lines: number, max: number) =>
+    `Hasta ${lines} líneas de ${max} caracteres; lo que pase se corta al guardar.`,
   cameraCorner: "Esquina de la cámara",
   cornerNames: {
     tl: "Arriba a la izquierda",
@@ -438,6 +441,9 @@ const en: Messages = {
   imageOf: (n) => `Image ${n}`,
   chooseImage: "Motion image",
   deleteImage: "Delete image",
+  charsLimit: (n: number, max: number) => `${n} of ${max} characters`,
+  linesLimit: (lines: number, max: number) =>
+    `Up to ${lines} lines of ${max} characters; anything beyond is cut when saved.`,
   cameraCorner: "Camera corner",
   cornerNames: { tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" },
   motionsTrack: "Motions",

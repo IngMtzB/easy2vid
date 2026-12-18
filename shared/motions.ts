@@ -1,5 +1,6 @@
 import type { Edit, Matte, Motion, MotionZone, Range } from "./api.ts";
-import { escapeHtml } from "./subtitles.ts";
+import { LINE, textWidth, wrap } from "./motionFit.ts";
+import { escapeHtml, lineOf, silenceOnly } from "./subtitles.ts";
 import { type Kept, mergeRanges, sourceToFinal } from "./timeline.ts";
 
 export const DEFAULT_ACCENT = "#ffc400";
@@ -111,7 +112,7 @@ export function motionsCss(width: number, height: number, accent: string): strin
 .mo-card .it::before { content: ""; flex: none; width: ${px(u * 0.022)}; height: ${px(u * 0.022)}; border-radius: 50%; background: var(--a); }
 .mo-stat .v { color: var(--a); }
 .mo-stat .l { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #fff; text-shadow: 0 ${px(u * 0.006)} ${px(u * 0.02)} rgba(0,0,0,.6); overflow-wrap: break-word; }
-.mo-scene .bg { position: absolute; inset: 0; background: radial-gradient(120% 80% at 85% 10%, color-mix(in srgb, var(--a) 28%, #0b0d12) 0%, #0b0d12 60%); }
+.mo-scene .bg { animation: mo-fade ${sec(OUT)}s ease-out both; position: absolute; inset: 0; background: radial-gradient(120% 80% at 85% 10%, color-mix(in srgb, var(--a) 28%, #0b0d12) 0%, #0b0d12 60%); }
 .mo-scene .bg::after { content: ""; position: absolute; left: ${pad}px; top: ${pad}px; width: ${px(u * 0.12)}; height: ${px(u * 0.012)}; background: var(--a); }
 .mo-scene .k { color: var(--a); font-weight: 800; text-transform: uppercase; letter-spacing: .18em; overflow-wrap: break-word; }
 .mo-scene h2 { color: #fff; }
@@ -126,6 +127,7 @@ video.cam { z-index: 5; width: auto; height: auto; inset: auto; border-radius: $
 @keyframes mo-slide { from { opacity: 0; transform: translateX(var(--dx, -${px(u * 0.08)})); } to { opacity: 1; transform: none; } }
 @keyframes mo-rise { from { opacity: 0; transform: translateY(${px(u * 0.05)}); } to { opacity: 1; transform: none; } }
 @keyframes mo-zoom { from { opacity: 0; transform: scale(.55); } to { opacity: 1; transform: none; } }
+@keyframes mo-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mo-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.94); } }
 `;
 }
@@ -140,55 +142,81 @@ const anim = (name: string, delay: number, dur = IN, ease = "cubic-bezier(.2,1.2
 const clean = (s: string) => escapeHtml(s);
 
 /**
- * La franja de la pantalla (en píxeles, de arriba abajo) donde se dibujan los subtítulos que coinciden con el motion:
- * alrededor de su posición vertical, con lo que ocupan dos líneas del look más grande. null si ninguno coincide.
+ * La franja de la pantalla (en píxeles, de arriba abajo) donde se dibujan los subtítulos que se ven mientras dura el
+ * motion (en el video final): alrededor de su posición vertical, con lo que ocupan dos líneas del look más grande.
+ * Una línea que no se dibuja (todo cortado) no cuenta. null si ninguna coincide.
  */
 export function subtitleBand(
-  edit: Pick<Edit, "subtitles">,
-  m: Pick<Motion, "start" | "end">,
+  edit: Pick<Edit, "subtitles"> & Partial<Pick<Edit, "cuts" | "cutTypes">>,
+  kept: Kept[],
+  window: Range,
   height: number,
   u: number,
 ): Range | null {
   const { style, groups } = edit.subtitles;
-  const near = groups.filter((g) => g.start < m.end && g.end > m.start);
-  if (near.length === 0) return null;
+  const free = edit.cuts && edit.cutTypes ? silenceOnly(edit as Edit) : () => true;
   let [top, bottom] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const g of near) {
+  for (const g of groups) {
+    const line = lineOf(g, kept, free);
+    if (!line || line.at >= window.end || line.stop <= window.start) continue;
     const look = { ...style, ...g.style };
     const y = Math.min(1, Math.max(0, Number(look.y) || 0)) * height;
     const half = u * (look.preset === "pop" ? 0.105 : 0.075) + u * 0.02;
     [top, bottom] = [Math.min(top, y - half), Math.max(bottom, y + half)];
   }
-  return { start: top, end: bottom };
+  return top > bottom ? null : { start: top, end: bottom };
 }
 
+type Span = [number, number];
+
 /**
- * Dónde puede ir el contenido de una zona sin pisar la franja de subtítulos: [arriba, abajo] en píxeles. Arriba y abajo
- * van al lado de la franja que les toca; el centro conserva su lugar y se achica de forma simétrica. Si la franja deja
- * muy poco sitio, no se aparta.
+ * Dónde puede ir el contenido de una zona, en orden de preferencia: [arriba, abajo] en píxeles. Primero, sin pisar la
+ * franja de subtítulos (arriba y abajo van al lado de la franja que les toca; el centro conserva su lugar y se achica
+ * de forma simétrica); luego el otro lado de la franja; al final todo el cuadro, que sí la pisa.
  */
-export function zoneSpan(zone: MotionZone, band: Range | null, height: number, pad: number): [number, number] {
-  const full: [number, number] = [pad, height - pad];
-  if (!band) return full;
-  const above: [number, number] = [pad, Math.min(full[1], band.start)];
-  const below: [number, number] = [Math.max(pad, band.end), full[1]];
-  const room = (r: [number, number]) => r[1] - r[0] >= height * 0.2;
+export function zoneSpans(zone: MotionZone, band: Range | null, height: number, pad: number): Span[] {
+  const full: Span = [pad, height - pad];
+  if (!band) return [full];
+  const above: Span = [pad, Math.min(full[1], band.start)];
+  const below: Span = [Math.max(pad, band.end), full[1]];
+  const room = (r: Span) => r[1] - r[0] >= height * 0.2;
   const [okAbove, okBelow] = [room(above), room(below)];
-  if (!okAbove && !okBelow) return full;
+  if (!okAbove && !okBelow) return [full];
+  const sides = [...(okAbove ? [above] : []), ...(okBelow ? [below] : [])];
   const r = zone[0] === "t" ? "t" : zone[0] === "b" ? "b" : "c"; // tl t tr / l c r / bl b br
-  if (r === "t") return okAbove ? above : below;
-  if (r === "b") return okBelow ? below : above;
   const mid = height / 2;
-  if (band.start > mid && okAbove) {
+  let first: Span;
+  if (r === "t") first = okAbove ? above : below;
+  else if (r === "b") first = okBelow ? below : above;
+  else if (band.start > mid && okAbove) {
     const half = Math.min(mid - pad, band.start - mid);
-    return [mid - half, mid + half];
-  }
-  if (band.end < mid && okBelow) {
+    first = [mid - half, mid + half];
+  } else if (band.end < mid && okBelow) {
     const half = Math.min(mid - pad, mid - band.end);
-    return [mid - half, mid + half];
+    first = [mid - half, mid + half];
+  } else {
+    // La franja cruza el centro: el lado con más sitio.
+    first = !okBelow || (okAbove && above[1] - above[0] >= below[1] - below[0]) ? above : below;
   }
-  // La franja cruza el centro: el lado con más sitio.
-  return !okBelow || (okAbove && above[1] - above[0] >= below[1] - below[0]) ? above : below;
+  return [first, ...sides.filter((x) => x !== first), full];
+}
+
+/** La primera (preferida) de `zoneSpans`. */
+export const zoneSpan = (zone: MotionZone, band: Range | null, height: number, pad: number): Span =>
+  zoneSpans(zone, band, height, pad)[0] ?? [pad, height - pad];
+
+/** Una caja más chica que esto se lee mal: antes se prefiere pisar la franja de subtítulos que achicarse más. */
+const MIN_FIT = 0.3;
+
+/**
+ * Elige el sitio de un contenido de `size` (px, como se dibuja a tamaño completo) y cuánto achicarlo para que entre
+ * entero en el cuadro: el primer sitio donde cabe con al menos MIN_FIT; si ninguno, donde menos se achica.
+ */
+export function fitIn(spans: Span[], size: { w: number; h: number }, availW: number): { span: Span; k: number } {
+  const kOf = (s: Span) => Math.min(1, (s[1] - s[0]) / Math.max(1, size.h), availW / Math.max(1, size.w));
+  const first = spans.find((s) => kOf(s) >= MIN_FIT);
+  const span = first ?? spans.reduce((best, s) => (kOf(s) > kOf(best) ? s : best), spans[0] ?? [0, 1]);
+  return { span, k: Math.floor(kOf(span) * 1000) / 1000 };
 }
 
 /** El contenido de un motion, ya en HTML. `len` es lo que dura en el video final. */
@@ -198,9 +226,14 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
   const scale = SCALE[m.size] ?? 1;
   const { fields: f } = m;
   const align = ALIGN[m.zone] ?? ALIGN.c;
-  const [top, bottom] = zoneSpan(m.zone, band, height, Math.round(u * 0.07));
-  const zone = (inner: string) =>
-    `<div class="mo-zone" style="align-items:${align.v};justify-content:${align.h};text-align:${align.text};padding-top:${Math.round(top)}px;padding-bottom:${Math.round(height - bottom)}px"><div style="align-items:${align.h}">${inner}</div></div>`;
+  const pad = Math.round(u * 0.07);
+  const origin = `${{ "flex-start": "left", center: "center", "flex-end": "right" }[align.h]} ${{ "flex-start": "top", center: "center", "flex-end": "bottom" }[align.v]}`;
+  // `nat`: lo que mide el contenido a tamaño completo; si no cabe en su sitio se achica (nunca se recorta).
+  const zone = (inner: string, nat: { w: number; h: number }) => {
+    const { span, k } = fitIn(zoneSpans(m.zone, band, height, pad), nat, width - 2 * pad);
+    const shrink = k < 1 ? `;transform:scale(${k});transform-origin:${origin}` : "";
+    return `<div class="mo-zone" style="align-items:${align.v};justify-content:${align.h};text-align:${align.text};padding-top:${Math.round(span[0])}px;padding-bottom:${Math.round(height - span[1])}px"><div style="align-items:${align.h}${shrink}">${inner}</div></div>`;
+  };
   const fit = (chars: number, max: number, ratio: number, avail = width * 0.88) =>
     Math.round(Math.min(max, avail / Math.max(1, chars * ratio)));
 
@@ -211,7 +244,11 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     const spans = words
       .map((w, i) => `<span class="w" data-no-timeline style="${anim("mo-pop", i * 0.12)}">${clean(w)}</span>`)
       .join("");
-    return zone(`<div class="mo-big" style="font-size:${size}px">${spans}</div>`);
+    const nat = {
+      w: Math.max(0, ...words.map((w) => textWidth(w.toUpperCase(), size, { black: true }))),
+      h: words.length * size * 0.98,
+    };
+    return zone(`<div class="mo-big" style="font-size:${size}px">${spans}</div>`, nat);
   }
   if (m.type === "side") {
     const size = Math.round(u * 0.052 * scale);
@@ -222,9 +259,17 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
           `<div class="si" data-no-timeline style="font-size:${size}px;--dx:${dx};${anim("mo-slide", stagger(i, len, 0.1, 0.6))}">${clean(t)}</div>`,
       )
       .join("");
-    return zone(
-      `<div class="mo-side" style="gap:${px(u * 0.02)};max-width:${px(width * (portrait ? 0.78 : 0.46))}">${items}</div>`,
-    );
+    const maxW = width * (portrait ? 0.78 : 0.46);
+    const padX = u * 0.072; // relleno a los lados y borde
+    const rows = f.items.map((t) => {
+      const r = wrap(t, maxW - padX, size);
+      return { w: Math.min(maxW, r.widest + padX), h: r.lines * size * LINE + u * 0.028 };
+    });
+    const nat = {
+      w: Math.max(0, ...rows.map((r) => r.w)),
+      h: rows.reduce((a, r) => a + r.h, 0) + u * 0.02 * Math.max(0, rows.length - 1),
+    };
+    return zone(`<div class="mo-side" style="gap:${px(u * 0.02)};max-width:${px(maxW)}">${items}</div>`, nat);
   }
   if (m.type === "card") {
     const size = Math.round(u * 0.046 * scale);
@@ -234,13 +279,30 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
           `<div class="it" data-no-timeline style="${anim("mo-rise", stagger(i, len, 0.45, 0.5))}">${clean(t)}</div>`,
       )
       .join("");
-    const box = `<div class="box" data-no-timeline style="font-size:${size}px;width:${Math.round(width * (portrait ? 0.84 : 0.4) * Math.min(scale, 1.15))}px;${anim("mo-rise", 0)}"><h3 style="font-size:${Math.round(size * 1.3)}px">${clean(f.title)}</h3>${items}</div>`;
-    return zone(`<div class="mo-card">${box}</div>`);
+    const boxW = Math.round(width * (portrait ? 0.84 : 0.4) * Math.min(scale, 1.15));
+    const box = `<div class="box" data-no-timeline style="font-size:${size}px;width:${boxW}px;${anim("mo-rise", 0)}"><h3 style="font-size:${Math.round(size * 1.3)}px">${clean(f.title)}</h3>${items}</div>`;
+    const inner = boxW - u * 0.08;
+    const title = wrap(f.title, inner, size * 1.3, { black: false });
+    const nat = {
+      w: boxW,
+      h:
+        u * 0.088 +
+        title.lines * size * 1.3 * LINE +
+        u * 0.02 +
+        f.items.reduce((a, t) => a + wrap(t, inner - u * 0.042, size).lines * size * LINE + u * 0.014, 0),
+    };
+    return zone(`<div class="mo-card">${box}</div>`, nat);
   }
   if (m.type === "stat") {
     const value = fit(f.value.length, u * 0.3 * scale, 0.7);
+    const maxW = width * 0.88;
+    const label = Math.round(u * 0.05 * scale);
+    const v = wrap(f.value.toUpperCase(), maxW, value, { black: true });
+    const l = wrap(f.label.toUpperCase(), maxW, label, { spacing: 0.08 });
+    const nat = { w: Math.max(v.widest, l.widest), h: v.lines * value * 0.98 + l.lines * label * LINE };
     return zone(
-      `<div class="mo-stat" style="max-width:${px(width * 0.88)}"><div class="mo-big v" data-no-timeline style="font-size:${value}px;${anim("mo-zoom", 0)}">${clean(f.value)}</div><div class="l" data-no-timeline style="font-size:${Math.round(u * 0.05 * scale)}px;${anim("mo-rise", 0.25)}">${clean(f.label)}</div></div>`,
+      `<div class="mo-stat" style="max-width:${px(maxW)}"><div class="mo-big v" data-no-timeline style="font-size:${value}px;${anim("mo-zoom", 0)}">${clean(f.value)}</div><div class="l" data-no-timeline style="font-size:${label}px;${anim("mo-rise", 0.25)}">${clean(f.label)}</div></div>`,
+      nat,
     );
   }
   if (m.type === "scene") {
@@ -251,19 +313,35 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
           `<div class="it" data-no-timeline style="font-size:${size}px;${anim("mo-rise", stagger(i, len, 0.8, 0.55))}"><span class="n" style="font-size:${size}px">${i + 1}</span><span>${clean(t)}</span></div>`,
       )
       .join("");
+    const ks = Math.round(u * 0.034 * scale);
     const kicker = f.kicker
-      ? `<div class="k" data-no-timeline style="font-size:${Math.round(u * 0.034 * scale)}px;${anim("mo-rise", 0.1)}">${clean(f.kicker)}</div>`
+      ? `<div class="k" data-no-timeline style="font-size:${ks}px;${anim("mo-rise", 0.1)}">${clean(f.kicker)}</div>`
       : "";
     const title = fit(Math.max(...f.title.split(/\s+/).map((w) => w.length), 1), u * 0.1 * scale, 0.72, width * 0.84);
-    const pad = Math.round(width * 0.09);
-    return `<div class="bg"></div><div class="mo-zone" style="align-items:center;justify-content:flex-start;text-align:left;padding-left:${pad}px;padding-right:${pad}px"><div style="align-items:flex-start;max-width:${px(width * (portrait ? 0.82 : 0.76))}">${kicker}<h2 class="mo-big" data-no-timeline style="font-size:${title}px;text-transform:none;${anim("mo-pop", 0.2)}">${clean(f.title)}</h2>${items}</div></div>`;
+    const side = Math.round(width * 0.09);
+    const maxW = width * (portrait ? 0.82 : 0.76);
+    const itemH = (t: string) => Math.max(wrap(t, maxW - u * 0.095, size).lines * size * LINE, u * 0.07) + u * 0.022;
+    const nat = {
+      w: Math.min(maxW, width - 2 * side),
+      h:
+        (f.kicker ? wrap(f.kicker.toUpperCase(), maxW, ks, { spacing: 0.18 }).lines * ks * LINE : 0) +
+        wrap(f.title, maxW, title, { black: true }).lines * title * 0.98 +
+        u * 0.02 +
+        f.items.reduce((a, t) => a + itemH(t), 0),
+    };
+    // La escena llena el cuadro y los subtítulos quedan encima: solo se achica para no salirse.
+    const { k } = fitIn([[pad, height - pad]], nat, Number.POSITIVE_INFINITY);
+    const shrink = k < 1 ? `;transform:scale(${k});transform-origin:left center` : "";
+    return `<div class="bg" data-no-timeline></div><div class="mo-zone" style="align-items:center;justify-content:flex-start;text-align:left;padding-left:${side}px;padding-right:${side}px"><div style="align-items:flex-start;max-width:${px(maxW)}${shrink}">${kicker}<h2 class="mo-big" data-no-timeline style="font-size:${title}px;text-transform:none;${anim("mo-pop", 0.2)}">${clean(f.title)}</h2>${items}</div></div>`;
   }
   // image
   const src = imageSrc(f.image);
   if (m.layer === "full")
     return `<div class="mo-imgfull" style="position:absolute;inset:0"><div class="bg"></div><div class="zone-img mo-img"><img data-no-timeline src="${src}" alt="" style="${anim("mo-zoom", 0.1)}"></div></div>`;
-  const img = `<img data-no-timeline src="${src}" alt="" style="width:${Math.round(width * (portrait ? 0.84 : 0.5) * Math.min(scale, 1.15))}px;max-height:${Math.round(height * 0.5 * Math.min(scale, 1.2))}px;${anim("mo-zoom", 0)}">`;
-  return zone(`<div class="mo-img">${img}</div>`);
+  const imgW = Math.round(width * (portrait ? 0.84 : 0.5) * Math.min(scale, 1.15));
+  const maxH = Math.round(height * 0.5 * Math.min(scale, 1.2));
+  const img = `<img data-no-timeline src="${src}" alt="" style="width:${imgW}px;max-height:${maxH}px;${anim("mo-zoom", 0)}">`;
+  return zone(`<div class="mo-img">${img}</div>`, { w: imgW, h: maxH });
 }
 
 /** Posición de la cámara en su recuadro, según la esquina. */
@@ -300,7 +378,7 @@ export function motionsHtml(edit: Edit, kept: Kept[], assets: Assets, file: stri
     const cls = `clip mo mo-${m.type}${m.type === "image" && m.layer === "full" ? " mo-imgfull" : ""}${behind ? " mo-behind" : ""}`;
     const exit = Math.min(OUT, len * 0.3);
     out.push(
-      `<div id="m${n}" class="${cls}" data-start="${sec(at)}" data-duration="${sec(len)}" data-track-index="${track++}"><div class="mo-x" data-no-timeline style="${anim("mo-out", len - exit, exit, "ease-in")}">${body(m, len, width, height, subtitleBand(edit, m, height, Math.min(width, height)))}</div></div>`,
+      `<div id="m${n}" class="${cls}" data-start="${sec(at)}" data-duration="${sec(len)}" data-track-index="${track++}"><div class="mo-x" data-no-timeline style="${anim("mo-out", len - exit, exit, "ease-in")}">${body(m, len, width, height, subtitleBand(edit, kept, { start: at, end: to }, height, Math.min(width, height)))}</div></div>`,
     );
     // Imagen a pantalla completa: la cámara baja a un recuadro. Es otra copia del video, sin sonido.
     if (m.type === "image" && m.layer === "full")

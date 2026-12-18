@@ -39,12 +39,14 @@ function TextField({
   value,
   max,
   lines,
+  maxLines,
   onCommit,
 }: {
   label: string;
   value: string;
   max: number;
   lines?: number;
+  maxLines?: number;
   onCommit: (value: string) => void;
 }) {
   const [text, setText] = useState(value);
@@ -53,17 +55,23 @@ function TextField({
     setText(v);
     delayed.schedule(v);
   };
-  if (lines)
+  const t = useT();
+  if (lines) {
+    const rows = text.split("\n").filter((l) => l.trim());
+    const over = (maxLines !== undefined && rows.length > maxLines) || rows.some((l) => l.trim().length > max);
     return (
       <label className="field">
         {label}
         <textarea rows={lines} value={text} onChange={(e) => change(e.target.value)} onBlur={delayed.flush} />
+        <small className={over ? "error" : "muted"}>{t.linesLimit(maxLines ?? lines, max)}</small>
       </label>
     );
+  }
   return (
     <label className="field">
       {label}
       <input type="text" maxLength={max} value={text} onChange={(e) => change(e.target.value)} onBlur={delayed.flush} />
+      <small className="muted">{t.charsLimit(text.length, max)}</small>
     </label>
   );
 }
@@ -74,12 +82,14 @@ export function MotionsPanel({
   selected,
   onSelect,
   sourceTime,
+  onImagesChange,
 }: {
   state: VideoState;
   project: Project;
   selected: string | null;
   onSelect: (id: string | null) => void;
   sourceTime: number;
+  onImagesChange: () => void;
 }) {
   const t = useT();
   const { edit, jobs, mattes, missing } = state;
@@ -90,6 +100,8 @@ export function MotionsPanel({
   const [uploading, setUploading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const loadImages = useCallback(() => api.images(project.id).then(setImages, () => {}), [project.id]);
+  // Tras subir o borrar, la vista previa se recarga: ya no dibuja lo borrado ni se queda sin lo nuevo.
+  const imagesChanged = () => loadImages().then(onImagesChange);
   useEffect(() => void loadImages(), [loadImages]);
   const motion = edit.motions.find((m) => m.id === selected);
   const typeName = (m: Motion) => t.motionTypes[m.type];
@@ -136,7 +148,7 @@ export function MotionsPanel({
     setUploading(true);
     try {
       const { id } = await api.uploadImage(project.id, picked);
-      await loadImages();
+      await imagesChanged();
       if (motion?.type === "image") await change(motion.id, { fields: { image: id } });
     } catch (e) {
       setImageError(errorCode(e));
@@ -292,6 +304,7 @@ export function MotionsPanel({
               value={motion.fields.items.join("\n")}
               max={MOTION_LIMITS.item}
               lines={4}
+              maxLines={MOTION_LIMITS.items[motion.type as "side" | "card" | "scene"][1]}
               onCommit={(text) => {
                 const [min, max] = MOTION_LIMITS.items[motion.type as "side" | "card" | "scene"];
                 const items = text
@@ -439,7 +452,7 @@ export function MotionsPanel({
                   onClick={() =>
                     void api
                       .deleteImage(project.id, image.id)
-                      .then(loadImages)
+                      .then(imagesChanged)
                       .catch((e) => setImageError(errorCode(e)))
                   }
                 >

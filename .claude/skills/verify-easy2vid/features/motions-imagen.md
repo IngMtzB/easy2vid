@@ -24,7 +24,7 @@ Preconditions:
 - **Card.** Seek to 3 (see [motions](./motions.md)) and `Agregar motion`: seek to 4 and the bars show as a framed card with the accent border. `Zona` moves it.
 - **Full screen.** Choose `Pantalla completa` under `Capa`: the picture is covered by the image on a dark background and the clip shrinks to a rounded box with the accent border in a corner, still playing (the big time digits keep counting inside the box). `Esquina de la cámara` has four buttons; pressing `Arriba a la izquierda` moves the box there. The audio goes on.
 - **Reload.** `location.reload()`: the thumbnail, the motion and its look are still there.
-- **Delete from the panel.** `Borrar imagen: Imagen 1` removes the thumbnail and the file (no error). If the delete fails the panel shows the reason.
+- **Delete from the panel.** `Borrar imagen: Imagen 1` removes the thumbnail and the file (no error), and the preview stops drawing that image at once, without a reload (uploading reloads it too). If the delete fails the panel shows the reason.
 - **Deleted image.** Press `Borrar imagen: Imagen 1`: the motion is no longer drawn and its panel says `La imagen de este motion ya no existe: no se dibuja. Elige otra.`; the motion itself stays in the list.
 - **Stored.** The file is `<project>/images/<id>.png`; the motion keeps the id in `fields.image` and, for the box, `fields.corner`.
 

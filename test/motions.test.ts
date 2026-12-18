@@ -14,12 +14,14 @@ import type { Cut, Edit, Motion, Word } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
 import {
   type Assets,
+  fitIn,
   matteCovers,
   missingStretches,
   neededStretches,
   subtitleBand,
   zoneSpan,
 } from "../shared/motions.ts";
+import { editKept } from "../shared/timeline.ts";
 import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 
 const base = newEdit({ file: "original.mp4", name: "c.mp4", duration: 30, width: 720, height: 1280, fps: 30 }, "9:16");
@@ -263,14 +265,22 @@ describe("tamaños de los motions", () => {
     },
   );
 
+  const line = (start: number, end: number, y?: number) => ({
+    id: `g${start}`,
+    cover: { start: 0, end: 30 },
+    start,
+    end,
+    words: [{ text: "Hola", start, end }],
+    edited: false,
+    ...(y === undefined ? {} : { style: { y } }),
+  });
+  const sub = { ...base.subtitles, groups: [line(5, 8)] };
+  const keptAll = [{ start: 0, end: 30, at: 0 }];
+
   test("un motion abajo se aparta de la franja de subtítulos, y arriba y al centro también", () => {
-    const sub = {
-      ...base.subtitles,
-      groups: [{ id: "g", cover: { start: 0, end: 20 }, start: 5, end: 8, words: [], edited: false }],
-    };
-    const band = subtitleBand({ subtitles: sub }, { start: 5, end: 8 }, 1920, 1080);
+    const band = subtitleBand({ subtitles: sub }, keptAll, { start: 5, end: 8 }, 1920, 1080);
     expect(band?.start).toBeCloseTo(0.78 * 1920 - 1080 * 0.095, 0);
-    expect(subtitleBand({ subtitles: sub }, { start: 10, end: 12 }, 1920, 1080)).toBeNull(); // ningún subtítulo coincide
+    expect(subtitleBand({ subtitles: sub }, keptAll, { start: 10, end: 12 }, 1920, 1080)).toBeNull(); // ningún subtítulo coincide
     const [, bottom] = zoneSpan("b", band, 1920, 76);
     expect(bottom).toBeLessThanOrEqual(band?.start ?? 0);
     const [top, down] = zoneSpan("c", band, 1920, 76);
@@ -279,7 +289,8 @@ describe("tamaños de los motions", () => {
     expect(zoneSpan("t", band, 1920, 76)[0]).toBe(76);
     // Con la franja arriba, lo de arriba baja de ella.
     const high = subtitleBand(
-      { subtitles: { ...sub, style: { ...sub.style, y: 0.14 } } },
+      { subtitles: { ...sub, groups: [line(5, 8, 0.14)] } },
+      keptAll,
       { start: 5, end: 8 },
       1920,
       1080,
@@ -290,6 +301,94 @@ describe("tamaños de los motions", () => {
     );
     const padding = Number(html.match(/class="mo-zone" style="[^"]*padding-bottom:(\d+)px/)?.[1]);
     expect(1920 - padding).toBeLessThanOrEqual(band?.start ?? 0);
+  });
+
+  test("una línea de subtítulos que no se dibuja (todo cortado) no aparta al motion", () => {
+    const cutOut = { ...base, subtitles: sub, cuts: [cut(4.9, 8.1)] };
+    const kept = editKept(cutOut);
+    expect(subtitleBand(cutOut, kept, { start: 5, end: 8 }, 1920, 1080)).toBeNull();
+    expect(subtitleBand({ ...base, subtitles: sub }, keptAll, { start: 5, end: 8 }, 1920, 1080)).not.toBeNull();
+  });
+
+  test("fitIn: achica para caber, prefiere el sitio sin subtítulos y pisa la franja antes que ser ilegible", () => {
+    const full: [number, number] = [76, 1004];
+    const clear: [number, number] = [76, 400];
+    expect(fitIn([full], { w: 500, h: 1077 }, 1768).k).toBeLessThan(0.87);
+    expect(fitIn([full], { w: 500, h: 500 }, 1768).k).toBe(1);
+    expect(fitIn([full], { w: 3000, h: 100 }, 1768).k).toBeCloseTo(0.589, 2); // también el ancho
+    expect(fitIn([clear, full], { w: 500, h: 600 }, 1768)).toEqual({ span: clear, k: 0.54 });
+    expect(fitIn([clear, full], { w: 500, h: 1500 }, 1768).span).toBe(full);
+  });
+
+  const sizes = ["s", "m", "l"] as const;
+  const zones = ["tl", "t", "tr", "l", "c", "r", "bl", "b", "br"] as const;
+  const wide = "WWWWWWWWW MMMMMMMMM WWWWWWWWW MMMMMMM";
+  const filled: Motion[] = [
+    motion({ id: "a", type: "title", fields: f({ title: "MMMMMMMMMMMM WWWWWWWWWWWW MMMMMMMMMM" }) }),
+    motion({ id: "b", type: "side", fields: f({ items: [wide, wide, wide] }) }),
+    motion({ id: "c", type: "card", fields: f({ title: wide, items: [wide, wide, wide, wide] }) }),
+    motion({ id: "d", type: "stat", fields: f({ value: "WWWWWWWWWWWW", label: wide }) }),
+    motion({
+      id: "e",
+      type: "scene",
+      layer: "full",
+      fields: f({ kicker: wide, title: wide, items: [wide, wide, wide, wide] }),
+    }),
+  ];
+
+  test.each(["9:16", "16:9"] as const)(
+    "en %s todo motion queda entero en el cuadro, con cualquier tipo, zona, tamaño y subtítulos arriba o abajo",
+    (format) => {
+      const height = format === "9:16" ? 1920 : 1080;
+      for (const m of filled)
+        for (const size of sizes)
+          for (const zone of zones)
+            for (const y of [undefined, 0.12, 0.78]) {
+              const subtitles = { ...base.subtitles, groups: y === undefined ? [] : [line(5, 8, y)] };
+              const html = compositionHtml(withMotions([{ ...m, size, zone }], { format, subtitles }));
+              const at = `${format} ${m.type} ${size} ${zone} y=${y}`;
+              const top = Number(html.match(/class="mo-zone" style="[^"]*padding-top:(-?\d+)px/)?.[1] ?? 0);
+              const bottom = Number(html.match(/class="mo-zone" style="[^"]*padding-bottom:(-?\d+)px/)?.[1] ?? 0);
+              expect(top, at).toBeGreaterThanOrEqual(0);
+              expect(bottom, at).toBeGreaterThanOrEqual(0);
+              expect(height - top - bottom, at).toBeGreaterThan(height * 0.15);
+              // Se achica en vez de recortarse, y nunca a algo ilegible.
+              const k = Number(html.match(/transform:scale\(([\d.]+)\)/)?.[1] ?? 1);
+              expect(k, at).toBeGreaterThan(0.25);
+            }
+    },
+  );
+
+  test("la tarjeta larga de 16:9 abajo se achica hacia abajo en vez de salirse por arriba", () => {
+    const card = motion({
+      type: "card",
+      zone: "b",
+      size: "l",
+      fields: f({
+        title: "Tres errores que cometes al grabar",
+        items: [
+          "Grabar sin revisar la luz de la ventana",
+          "Hablar demasiado rapido al principio",
+          "No mirar a la camara cuando explicas",
+          "Olvidar el microfono de solapa cargado",
+        ],
+      }),
+    });
+    const html = compositionHtml(withMotions([card], { format: "16:9" }));
+    const k = Number(html.match(/transform:scale\(([\d.]+)\);transform-origin:center bottom/)?.[1]);
+    expect(k).toBeGreaterThan(0.6);
+    expect(k).toBeLessThan(1);
+  });
+
+  test("la escena entra con un fundido corto del fondo, como sale", () => {
+    const html = compositionHtml(withMotions([filled[4] as Motion]));
+    expect(html).toMatch(/\.mo-scene \.bg \{ animation: mo-fade 0\.3s/);
+    expect(html).toContain('<div class="bg" data-no-timeline></div>');
+  });
+
+  test("la composición no usa blur, drop-shadow, backdrop-filter ni mix-blend-mode (la captura rápida los supone ausentes)", () => {
+    const html = compositionHtml(withMotions(filled, { subtitles: sub }));
+    expect(html).not.toMatch(/blur\(|drop-shadow|backdrop-filter|mix-blend-mode|filter:/);
   });
 });
 

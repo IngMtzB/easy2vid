@@ -84,6 +84,8 @@ function render(
           HYPERFRAMES_FFMPEG_PATH: FFMPEG,
           HYPERFRAMES_FFPROBE_PATH: FFPROBE,
           // Los motions son animaciones CSS; sin esto el render sale de la captura rápida y tarda ~3 veces más (cotejado: PSNR > 38 dB).
+          // Supone que la composición no usa blur, drop-shadow, backdrop-filter ni mix-blend-mode, que esa captura sí detectaría
+          // (hoy ni los motions ni los subtítulos los usan; lo vigila un test en test/motions.test.ts).
           HF_FAST_CAPTURE_CSSFX: "true",
           TMPDIR: work,
           TEMP: work,

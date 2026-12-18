@@ -23,6 +23,8 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
   const preview = useRef<PreviewHandle>(null);
   const [tab, setTab] = useState<Tab>("transcript");
   const [finalTime, setFinalTime] = useState(0);
+  // Las imágenes del proyecto cambian la composición (una borrada deja de dibujarse) sin cambiar la edición.
+  const [imagesRev, setImagesRev] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [selectedMotion, setSelectedMotion] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
         <Preview
           videoId={video.id}
           edit={state.edit}
-          version={state.edit.revision * 10000 + state.mattes.length}
+          version={state.edit.revision * 1_000_000 + imagesRev * 1000 + state.mattes.length}
           onTime={setFinalTime}
           handle={preview}
         />
@@ -158,6 +160,7 @@ export function VideoEditor({ video, project, health }: { video: Video; project:
               selected={selectedMotion}
               onSelect={showMotion}
               sourceTime={sourceTime}
+              onImagesChange={() => setImagesRev((n) => n + 1)}
             />
           )}
           {tab === "export" && <ExportPanel videoId={video.id} state={state} />}
