@@ -14,7 +14,8 @@ export function App() {
   const [lang, setLang] = useState(initialLang);
   const [health, setHealth] = useState<Health | null>(null);
   const hash = useSyncExternalStore(onHashChange, () => location.hash);
-  const project = hash.match(/^#\/projects\/([0-9a-f]{16})$/)?.[1];
+  const route = hash.match(/^#\/projects\/([0-9a-f]{16})(?:\/videos\/([0-9a-f]{16}))?$/);
+  const project = route?.[1];
   const t = MESSAGES[lang];
 
   useEffect(() => {
@@ -49,7 +50,11 @@ export function App() {
           {t.toolMissing("FFmpeg")}
         </p>
       )}
-      {project ? <ProjectView key={project} projectId={project} /> : <ProjectList />}
+      {project ? (
+        <ProjectView key={project} projectId={project} firstVideo={route?.[2] ?? null} health={health} />
+      ) : (
+        <ProjectList />
+      )}
     </LangContext>
   );
 }

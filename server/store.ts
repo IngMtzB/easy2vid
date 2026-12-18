@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Edit, Project, ProjectSummary } from "../shared/api.ts";
 import { AppError } from "./errors.ts";
+import { migrateEdit, projectDefaults } from "./model.ts";
 
 // <home>/projects/<proyecto>/project.json
-// <home>/projects/<proyecto>/videos/<video>/{edit.json, original.*, export.mp4}
+// <home>/projects/<proyecto>/videos/<video>/{edit.json, original.*, export.mp4, history/<revisión>.json}
 // <home>/tmp/<importación en curso>/
 
 export const ID_PATTERN = "^[0-9a-f]{16}$";
@@ -59,9 +60,7 @@ async function ids(dir: string): Promise<string[]> {
 }
 
 export async function readEdit(videoDir: string): Promise<Edit> {
-  const edit: Edit = await readJson(join(videoDir, "edit.json"));
-  if (edit.version !== 1) throw new Error(`Unsupported edit.json version: ${edit.version}`);
-  return edit;
+  return migrateEdit(await readJson(join(videoDir, "edit.json")));
 }
 
 export class Store {
@@ -79,12 +78,22 @@ export class Store {
     return dir;
   }
 
-  async createProject(name: string): Promise<ProjectSummary> {
-    const project: Project = { id: newId(), name, createdAt: new Date().toISOString() };
+  async createProject(name: string, settings: Partial<Pick<Project, "language" | "glossary" | "provider">> = {}) {
+    const project = projectDefaults({ ...settings, id: newId(), name, createdAt: new Date().toISOString() });
     const dir = join(this.#projects, project.id);
     await mkdir(dir, { recursive: true });
     await writeJson(join(dir, "project.json"), project);
-    return { ...project, videoCount: 0 };
+    return { ...project, videoCount: 0 } satisfies ProjectSummary;
+  }
+
+  async getProject(id: string): Promise<Project> {
+    return projectDefaults(await readJson(join(this.#projectDir(id), "project.json")));
+  }
+
+  async updateProject(id: string, changes: Partial<Omit<Project, "id" | "createdAt">>): Promise<Project> {
+    const project = { ...(await this.getProject(id)), ...changes };
+    await writeJson(join(this.#projectDir(id), "project.json"), project);
+    return project;
   }
 
   async listProjects(): Promise<ProjectSummary[]> {
@@ -92,7 +101,7 @@ export class Store {
     const projects = await Promise.all(
       found.map(async (id): Promise<ProjectSummary> => {
         const dir = join(this.#projects, id);
-        return { ...(await readJson(join(dir, "project.json"))), videoCount: (await ids(join(dir, "videos"))).length };
+        return { ...(await this.getProject(id)), videoCount: (await ids(join(dir, "videos"))).length };
       }),
     );
     return projects.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -106,14 +115,18 @@ export class Store {
     return videos.sort((a, b) => b.edit.createdAt.localeCompare(a.edit.createdAt));
   }
 
-  async videoDir(id: string): Promise<string> {
+  async locate(id: string): Promise<{ dir: string; project: Project }> {
     if (ID.test(id)) {
       for (const project of await ids(this.#projects)) {
         const dir = join(this.#projects, project, "videos", id);
-        if (existsSync(join(dir, "edit.json"))) return dir;
+        if (existsSync(join(dir, "edit.json"))) return { dir, project: await this.getProject(project) };
       }
     }
     throw new AppError("not_found", "Video not found");
+  }
+
+  async videoDir(id: string): Promise<string> {
+    return (await this.locate(id)).dir;
   }
 
   /** Publica de una vez la carpeta de una importación terminada. */

@@ -6,9 +6,10 @@ import { createInterface } from "node:readline";
 import { compositionHtml } from "../shared/composition.ts";
 import { AppError } from "./errors.ts";
 import { FFMPEG, FFPROBE, HYPERFRAMES_BIN } from "./media.ts";
-import { readEdit, renameRetrying } from "./store.ts";
+import { readEdit, renameRetrying, writeJson } from "./store.ts";
 
 export const EXPORT_FILE = "export.mp4";
+export const EXPORT_INFO = "export.json";
 
 export async function exportVideo(
   home: string,
@@ -17,7 +18,8 @@ export async function exportVideo(
   signal: AbortSignal,
 ): Promise<void> {
   if (!existsSync(FFMPEG) || !existsSync(FFPROBE)) throw new AppError("tool_missing", "FFmpeg is not available");
-  await writeFile(join(dir, "index.html"), compositionHtml(await readEdit(dir)));
+  const edit = await readEdit(dir);
+  await writeFile(join(dir, "index.html"), compositionHtml(edit));
   const partial = join(dir, "export.partial.mp4");
   // HyperFrames trabaja con los cuadros del video en la carpeta temporal, y si lo detienen los deja ahí.
   const work = join(home, "tmp", "render");
@@ -26,6 +28,8 @@ export async function exportVideo(
   try {
     await render(home, work, dir, partial, onProgress, signal);
     await renameRetrying(partial, join(dir, EXPORT_FILE));
+    // Para avisar si el MP4 listo es de una versión anterior de la edición.
+    await writeJson(join(dir, EXPORT_INFO), { revision: edit.revision });
   } finally {
     await removePartials(dir);
     await rm(work, { recursive: true, force: true, maxRetries: 5 });
@@ -38,6 +42,9 @@ async function removePartials(dir: string): Promise<void> {
     if (name.includes("export.partial")) await rm(join(dir, name), { recursive: true, force: true, maxRetries: 5 });
 }
 
+/** 1080p a 12 Mbps se ve igual y pesa un tercio: el valor por defecto llegó a 35 Mbps (99 MB por 22 s). */
+const MAX_BITRATE = "12M";
+
 function render(
   home: string,
   work: string,
@@ -48,23 +55,37 @@ function render(
 ) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(process.execPath, [HYPERFRAMES_BIN, "render", dir, "-o", output, "--no-best-effort"], {
-      cwd: dir,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        HYPERFRAMES_NO_TELEMETRY: "1",
-        DO_NOT_TRACK: "1",
-        HYPERFRAMES_NO_UPDATE_CHECK: "1",
-        HYPERFRAMES_FFMPEG_PATH: FFMPEG,
-        HYPERFRAMES_FFPROBE_PATH: FFPROBE,
-        TMPDIR: work,
-        TEMP: work,
-        TMP: work,
-        HYPERFRAMES_HISTORY_ROOT: join(home, "hyperframes"),
+    const child = spawn(
+      process.execPath,
+      [
+        HYPERFRAMES_BIN,
+        "render",
+        dir,
+        "-o",
+        output,
+        "--no-best-effort",
+        "--max-bitrate",
+        MAX_BITRATE,
+        "--experimental-fast-capture",
+      ],
+      {
+        cwd: dir,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          HYPERFRAMES_NO_TELEMETRY: "1",
+          DO_NOT_TRACK: "1",
+          HYPERFRAMES_NO_UPDATE_CHECK: "1",
+          HYPERFRAMES_FFMPEG_PATH: FFMPEG,
+          HYPERFRAMES_FFPROBE_PATH: FFPROBE,
+          TMPDIR: work,
+          TEMP: work,
+          TMP: work,
+          HYPERFRAMES_HISTORY_ROOT: join(home, "hyperframes"),
+        },
       },
-    });
+    );
     const log: string[] = [];
     const onLine = (line: string) => {
       const progress = line.match(/^@hf-progress .*"pct":([\d.]+)/);

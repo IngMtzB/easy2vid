@@ -10,6 +10,7 @@ import ffprobeStatic from "@derhuerst/ffprobe-static";
 import ffmpegStatic from "ffmpeg-static";
 import type { Edit, Health } from "../shared/api.ts";
 import { AppError } from "./errors.ts";
+import { newEdit } from "./model.ts";
 import { newId, type Store, writeJson } from "./store.ts";
 
 const run = promisify(execFile);
@@ -25,7 +26,9 @@ export const PLAYER_DIST = dirname(require.resolve("@hyperframes/player"));
 
 export const MAX_SECONDS = 600;
 
-export async function health(): Promise<Health> {
+export async function health(): Promise<
+  Pick<Health, "ok"> & { tools: Pick<Health["tools"], "ffmpeg" | "hyperframes"> }
+> {
   const version = async (bin: string) => {
     try {
       return (await run(bin, ["-version"], { windowsHide: true })).stdout.match(/version (\S+)/)?.[1] ?? "?";
@@ -102,13 +105,7 @@ export async function importVideo(store: Store, projectId: string, name: string,
   try {
     await pipeline(body, createWriteStream(join(dir, file)));
     const media = readProbe(await probe(join(dir, file)));
-    const edit: Edit = {
-      version: 1,
-      revision: 1,
-      createdAt: new Date().toISOString(),
-      source: { file, name, ...media },
-      format: media.width > media.height ? "16:9" : "9:16",
-    };
+    const edit = newEdit({ file, name, ...media }, media.width > media.height ? "16:9" : "9:16");
     await writeJson(join(dir, "edit.json"), edit);
     await store.addVideo(projectId, id, dir);
     return { id, edit };

@@ -7,6 +7,11 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   disk_full: 507,
   tool_missing: 500,
   export_failed: 500,
+  revision_conflict: 409,
+  nothing_to_undo: 409,
+  whisper_unavailable: 500,
+  transcribe_failed: 500,
+  provider_failed: 502,
   internal: 500,
 };
 
@@ -17,5 +22,12 @@ export class AppError extends Error {
     super(message);
     this.code = code;
     this.statusCode = STATUS[code] ?? 400;
+  }
+}
+
+/** La respuesta del agente llegó, pero no sirve. Es lo único por lo que se le pide corregirse. */
+export class BadAnswer extends AppError {
+  constructor(message: string) {
+    super("provider_failed", message);
   }
 }

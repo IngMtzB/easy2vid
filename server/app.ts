@@ -1,16 +1,23 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
-import Fastify, { type FastifyInstance } from "fastify";
-import type { ErrorCode, Video } from "../shared/api.ts";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import type { CutMethod, Edit, EditPatch, ErrorCode, JobType, Language, ProviderId, Video } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
+import { Edits } from "./edits.ts";
 import { AppError } from "./errors.ts";
-import { EXPORT_FILE, exportVideo } from "./export.ts";
+import { EXPORT_FILE, EXPORT_INFO } from "./export.ts";
+import { health } from "./health.ts";
 import { Jobs } from "./jobs.ts";
-import { health, importVideo, PLAYER_DIST } from "./media.ts";
+import { importVideo, PLAYER_DIST } from "./media.ts";
+import { applyPatch } from "./patch.ts";
+import { cliProvider } from "./providers.ts";
+import { type Deps, makeRunner } from "./run.ts";
 import { ID_PATTERN, readEdit, Store } from "./store.ts";
+import { whisperTranscriber } from "./whisper.ts";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const RUNTIME = "hyperframe.runtime.iife.js";
@@ -23,10 +30,27 @@ const CSP =
 const id = { type: "string", pattern: ID_PATTERN };
 const params = (name: string) => ({ params: { type: "object", properties: { [name]: id } } });
 
-export async function buildApp(home: string, { dev = false } = {}): Promise<FastifyInstance> {
+const projectSettings = {
+  language: { enum: ["es", "en"] },
+  provider: { enum: ["claude", "gemini"] },
+  glossary: { type: "array", maxItems: 100, items: { type: "string", maxLength: 60 } },
+};
+const cleanGlossary = (glossary: string[]) => [
+  ...new Set(glossary.map((g) => g.trim().replace(/\s+/g, " ")).filter(Boolean)),
+];
+
+export async function buildApp(
+  home: string,
+  { dev = false, deps }: { dev?: boolean; deps?: Partial<Deps> } = {},
+): Promise<FastifyInstance> {
   const store = new Store(home);
-  const jobs = new Jobs(async (videoId, onProgress, signal) =>
-    exportVideo(home, await store.videoDir(videoId), onProgress, signal),
+  const edits = new Edits();
+  const jobs = new Jobs(
+    makeRunner(home, store, edits, {
+      transcribe: whisperTranscriber(home),
+      provider: (id) => cliProvider(id),
+      ...deps,
+    }),
   );
   const app = Fastify({ forceCloseConnections: true });
   app.addHook("onClose", () => jobs.stop());
@@ -58,29 +82,60 @@ export async function buildApp(home: string, { dev = false } = {}): Promise<Fast
 
   app.get("/api/projects", () => store.listProjects());
 
-  app.post<{ Body: { name: string } }>(
+  type Settings = { language?: Language; provider?: ProviderId; glossary?: string[] };
+  app.post<{ Body: { name: string } & Settings }>(
     "/api/projects",
     {
       schema: {
         body: {
           type: "object",
           required: ["name"],
-          properties: { name: { type: "string", pattern: "\\S", maxLength: 80 } },
+          properties: { name: { type: "string", pattern: "\\S", maxLength: 80 }, ...projectSettings },
         },
       },
     },
-    async (req, reply) => reply.code(201).send(await store.createProject(req.body.name.trim())),
+    async (req, reply) => {
+      const { name, glossary, ...settings } = req.body;
+      return reply
+        .code(201)
+        .send(await store.createProject(name.trim(), { ...settings, glossary: cleanGlossary(glossary ?? []) }));
+    },
   );
 
-  const toVideo = ({ id, dir, edit }: { id: string; dir: string; edit: Video["edit"] }): Video => ({
+  app.patch<{ Params: { p: string }; Body: { name?: string } & Settings }>(
+    "/api/projects/:p",
+    {
+      schema: {
+        ...params("p"),
+        body: {
+          type: "object",
+          properties: { name: { type: "string", pattern: "\\S", maxLength: 80 }, ...projectSettings },
+        },
+      },
+    },
+    async (req) => {
+      const { name, glossary, ...settings } = req.body;
+      return store.updateProject(req.params.p, {
+        ...settings,
+        ...(name !== undefined && { name: name.trim() }),
+        ...(glossary && { glossary: cleanGlossary(glossary) }),
+      });
+    },
+  );
+
+  const toVideo = async ({ id, dir, edit }: { id: string; dir: string; edit: Video["edit"] }): Promise<Video> => ({
     id,
     edit,
-    job: jobs.latestFor(id),
+    jobs: jobs.latestFor(id),
     exported: existsSync(join(dir, EXPORT_FILE)),
+    exportedRevision: await readFile(join(dir, EXPORT_INFO), "utf8").then(
+      (text) => JSON.parse(text).revision as number,
+      () => null,
+    ),
   });
 
   app.get<{ Params: { p: string } }>("/api/projects/:p/videos", { schema: params("p") }, async (req) =>
-    (await store.listVideos(req.params.p)).map(toVideo),
+    Promise.all((await store.listVideos(req.params.p)).map(toVideo)),
   );
 
   app.post<{ Params: { p: string }; Querystring: { name: string }; Body: Readable }>(
@@ -98,14 +153,44 @@ export async function buildApp(home: string, { dev = false } = {}): Promise<Fast
     async (req, reply) => {
       await store.listVideos(req.params.p); // 404 antes de recibir el archivo
       const { id, edit } = await importVideo(store, req.params.p, req.query.name, req.body);
-      return reply.code(201).send({ id, edit, job: null, exported: false } satisfies Video);
+      return reply.code(201).send({ id, edit, jobs: [], exported: false, exportedRevision: null } satisfies Video);
     },
   );
 
   type ByVideo = { Params: { v: string } };
   const byVideo = { schema: params("v") };
 
-  app.get<ByVideo>("/api/videos/:v/edit", byVideo, async (req) => readEdit(await store.videoDir(req.params.v)));
+  // Cuántos pasos se pueden deshacer, para que la interfaz sepa si ofrecer el botón.
+  const withUndo = async (reply: FastifyReply, dir: string, edit: Edit) =>
+    reply.header("X-Undo-Depth", await edits.depth(dir)).send(edit);
+
+  app.get<ByVideo>("/api/videos/:v/edit", byVideo, async (req, reply) => {
+    const dir = await store.videoDir(req.params.v);
+    return withUndo(reply, dir, await readEdit(dir));
+  });
+
+  app.patch<ByVideo & { Body: EditPatch }>(
+    "/api/videos/:v/edit",
+    {
+      schema: {
+        ...params("v"),
+        body: { type: "object", required: ["revision"], properties: { revision: { type: "integer", minimum: 1 } } },
+      },
+    },
+    async (req, reply) => {
+      const { dir, project } = await store.locate(req.params.v);
+      const { revision, ...patch } = req.body;
+      const edit = await edits.update(dir, revision, (current) =>
+        applyPatch(current, { revision, ...patch }, project.language),
+      );
+      return withUndo(reply, dir, edit);
+    },
+  );
+
+  app.post<ByVideo>("/api/videos/:v/undo", byVideo, async (req, reply) => {
+    const dir = await store.videoDir(req.params.v);
+    return withUndo(reply, dir, await edits.undo(dir));
+  });
 
   app.get<ByVideo>("/api/videos/:v/composition/", byVideo, async (req, reply) => {
     const html = compositionHtml(await readEdit(await store.videoDir(req.params.v)));
@@ -118,22 +203,36 @@ export async function buildApp(home: string, { dev = false } = {}): Promise<Fast
     const dir = await store.videoDir(req.params.v);
     const { file } = (await readEdit(dir)).source;
     if (req.params.file !== file) throw new AppError("not_found", "File not found");
-    return reply.sendFile(file, dir);
+    // Sin validadores el navegador no revalida con un 304 sobre una petición de rango: ese 304 dejaba parado el medio
+    // del reproductor (8 s "cargando" hasta el límite de tiempo). Siempre recibe su 206.
+    return reply
+      .sendFile(file, dir, { etag: false, lastModified: false, cacheControl: false })
+      .header("Cache-Control", "no-cache");
   });
 
   app.get(`/api/${RUNTIME}`, (_req, reply) => reply.sendFile(RUNTIME, PLAYER_DIST));
 
-  app.post<ByVideo & { Body: { type: "export" } }>(
+  app.post<ByVideo & { Body: { type: JobType; methods?: CutMethod[] } }>(
     "/api/videos/:v/jobs",
     {
       schema: {
         ...params("v"),
-        body: { type: "object", required: ["type"], properties: { type: { enum: ["export"] } } },
+        body: {
+          type: "object",
+          required: ["type"],
+          properties: {
+            type: { enum: ["transcribe", "cuts", "export"] },
+            methods: { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["silence", "agent"] } },
+          },
+        },
       },
     },
     async (req, reply) => {
       await store.videoDir(req.params.v);
-      return reply.code(202).send(jobs.start(req.params.v));
+      const { type, methods } = req.body;
+      return reply
+        .code(202)
+        .send(jobs.start(req.params.v, type, type === "cuts" ? (methods ?? ["silence", "agent"]) : undefined));
     },
   );
 

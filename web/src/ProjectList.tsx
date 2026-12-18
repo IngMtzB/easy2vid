@@ -27,7 +27,7 @@ export function ProjectList() {
     setCreating(true);
     setCreateError(null);
     try {
-      location.hash = `#/projects/${(await api.createProject(name)).id}`;
+      location.hash = `#/projects/${(await api.createProject(name, { language: lang })).id}`;
     } catch (error) {
       setCreateError(errorCode(error));
       setCreating(false);
