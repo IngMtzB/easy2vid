@@ -629,3 +629,33 @@ describe("editar subtítulos por la API", () => {
     expect(after.find((g) => g.words.map((w) => w.text).join(" ") === "editada")).toMatchObject({ edited: true });
   });
 });
+
+describe("dos palabras con el mismo inicio en líneas distintas", () => {
+  test("quitar una línea no le quita la palabra a la otra", () => {
+    const words = [
+      { id: "w0", text: "Hola.", start: 1, end: 1.3 },
+      { id: "w1", text: "amigos", start: 1, end: 1.4 }, // whisper la empalma con la anterior
+      { id: "w2", text: "míos", start: 1.5, end: 1.9 },
+      { id: "w3", text: "bien", start: 5, end: 5.4 },
+    ];
+    const edit = regroup({ ...base, words });
+    const text = (e: Edit) => e.subtitles.groups.map((g) => g.words.map((w) => w.text).join(" "));
+    expect(text(edit)).toEqual(["Hola.", "amigos míos", "bien"]);
+    const [first, second] = edit.subtitles.groups;
+    // Los tramos de las dos líneas ya no se tocan en el inicio compartido.
+    expect(first?.cover.end).toBeLessThanOrEqual(second?.cover.start ?? 0);
+    const gone = applyPatch(
+      edit,
+      { revision: 1, groups: edit.subtitles.groups.filter((g) => g.id !== first?.id) },
+      "es",
+    );
+    expect(text(gone)).toEqual(["amigos míos", "bien"]);
+    // Y al revés: quitar la segunda deja la primera.
+    const other = applyPatch(
+      edit,
+      { revision: 1, groups: edit.subtitles.groups.filter((g) => g.id !== second?.id) },
+      "es",
+    );
+    expect(text(other)).toEqual(["Hola.", "bien"]);
+  });
+});

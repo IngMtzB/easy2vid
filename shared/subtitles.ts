@@ -30,7 +30,23 @@ export function coverOf(
   };
 }
 
-/** Una palabra es de la línea (o de lo quitado) si su inicio cae dentro del tramo. */
+/**
+ * El lugar de cada palabra en el reloj, para saber de qué línea es. Dos palabras con el mismo inicio no se distinguirían
+ * (las dos caerían en el tramo de cada línea vecina), así que la segunda se corre 10 ms, más que el redondeo de los
+ * tramos y que la tolerancia de `covers`. Sirve el orden de la lista: la que va primero queda antes.
+ */
+export function tieKeys(words: { id: string; start: number }[]): Map<string, number> {
+  const seen = new Map<number, number>();
+  return new Map(
+    words.map((w) => {
+      const rank = seen.get(w.start) ?? 0;
+      seen.set(w.start, rank + 1);
+      return [w.id, w.start + rank * 0.01];
+    }),
+  );
+}
+
+/** Una palabra es de la línea (o de lo quitado) si su inicio (su lugar, ver tieKeys) cae dentro del tramo. */
 export const covers = (span: { start: number; end: number }, w: { start: number }) =>
   w.start >= span.start - 1e-3 && w.start < span.end;
 
