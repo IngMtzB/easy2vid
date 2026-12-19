@@ -1,5 +1,5 @@
 import type { Edit, Matte, Motion, MotionZone, Range } from "./api.ts";
-import { LINE, textWidth, wrap } from "./motionFit.ts";
+import { fitWord, LINE, textWidth, wrap } from "./motionFit.ts";
 import { escapeHtml, lineOf, silenceOnly } from "./subtitles.ts";
 import { type Kept, mergeRanges, sourceToFinal } from "./timeline.ts";
 
@@ -234,13 +234,10 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     const shrink = k < 1 ? `;transform:scale(${k});transform-origin:${origin}` : "";
     return `<div class="mo-zone" style="align-items:${align.v};justify-content:${align.h};text-align:${align.text};padding-top:${Math.round(span[0])}px;padding-bottom:${Math.round(height - span[1])}px"><div style="align-items:${align.h}${shrink}">${inner}</div></div>`;
   };
-  const fit = (chars: number, max: number, ratio: number, avail = width * 0.88) =>
-    Math.round(Math.min(max, avail / Math.max(1, chars * ratio)));
 
   if (m.type === "title") {
     const words = f.title.split(/\s+/).filter(Boolean);
-    const longest = Math.max(1, ...words.map((w) => w.length));
-    const size = fit(longest, u * 0.2 * scale, 0.74);
+    const size = fitWord(f.title.toUpperCase(), u * 0.2 * scale, width - 2 * pad, { black: true, floor: 0 });
     const spans = words
       .map((w, i) => `<span class="w" data-no-timeline style="${anim("mo-pop", i * 0.12)}">${clean(w)}</span>`)
       .join("");
@@ -251,7 +248,9 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     return zone(`<div class="mo-big" style="font-size:${size}px">${spans}</div>`, nat);
   }
   if (m.type === "side") {
-    const size = Math.round(u * 0.052 * scale);
+    const maxW = width * (portrait ? 0.78 : 0.46);
+    const padX = u * 0.072; // relleno a los lados y borde
+    const size = fitWord(f.items.join(" "), u * 0.052 * scale, maxW - padX);
     const dx = align.h === "flex-end" ? `${px(u * 0.08)}` : `-${px(u * 0.08)}`;
     const items = f.items
       .map(
@@ -259,8 +258,6 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
           `<div class="si" data-no-timeline style="font-size:${size}px;--dx:${dx};${anim("mo-slide", stagger(i, len, 0.1, 0.6))}">${clean(t)}</div>`,
       )
       .join("");
-    const maxW = width * (portrait ? 0.78 : 0.46);
-    const padX = u * 0.072; // relleno a los lados y borde
     const rows = f.items.map((t) => {
       const r = wrap(t, maxW - padX, size);
       return { w: Math.min(maxW, r.widest + padX), h: r.lines * size * LINE + u * 0.028 };
@@ -272,16 +269,21 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     return zone(`<div class="mo-side" style="gap:${px(u * 0.02)};max-width:${px(maxW)}">${items}</div>`, nat);
   }
   if (m.type === "card") {
-    const size = Math.round(u * 0.046 * scale);
+    const boxW = Math.round(width * (portrait ? 0.84 : 0.4) * Math.min(scale, 1.15));
+    const inner = boxW - u * 0.08;
+    const want = u * 0.046 * scale;
+    // La letra se achica hasta que la palabra más larga del título (1,3 veces más grande) y la de los elementos quepan.
+    const size = Math.min(
+      fitWord(f.items.join(" "), want, inner - u * 0.042),
+      Math.floor(fitWord(f.title, want * 1.3, inner) / 1.3),
+    );
     const items = f.items
       .map(
         (t, i) =>
           `<div class="it" data-no-timeline style="${anim("mo-rise", stagger(i, len, 0.45, 0.5))}">${clean(t)}</div>`,
       )
       .join("");
-    const boxW = Math.round(width * (portrait ? 0.84 : 0.4) * Math.min(scale, 1.15));
     const box = `<div class="box" data-no-timeline style="font-size:${size}px;width:${boxW}px;${anim("mo-rise", 0)}"><h3 style="font-size:${Math.round(size * 1.3)}px">${clean(f.title)}</h3>${items}</div>`;
-    const inner = boxW - u * 0.08;
     const title = wrap(f.title, inner, size * 1.3, { black: false });
     const nat = {
       w: boxW,
@@ -294,9 +296,9 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     return zone(`<div class="mo-card">${box}</div>`, nat);
   }
   if (m.type === "stat") {
-    const value = fit(f.value.length, u * 0.3 * scale, 0.7);
     const maxW = width * 0.88;
-    const label = Math.round(u * 0.05 * scale);
+    const value = fitWord(f.value.toUpperCase(), u * 0.3 * scale, maxW, { black: true, whole: true, floor: 0 });
+    const label = fitWord(f.label.toUpperCase(), u * 0.05 * scale, maxW, { spacing: 0.08 });
     const v = wrap(f.value.toUpperCase(), maxW, value, { black: true, keep: true });
     const l = wrap(f.label.toUpperCase(), maxW, label, { spacing: 0.08 });
     const nat = { w: Math.max(v.widest, l.widest), h: v.lines * value * 0.98 + l.lines * label * LINE };
@@ -306,20 +308,20 @@ function body(m: Motion, len: number, width: number, height: number, band: Range
     );
   }
   if (m.type === "scene") {
-    const size = Math.round(u * 0.05 * scale);
+    const maxW = width * (portrait ? 0.82 : 0.76);
+    const size = fitWord(f.items.join(" "), u * 0.05 * scale, maxW - u * 0.095);
     const items = f.items
       .map(
         (t, i) =>
           `<div class="it" data-no-timeline style="font-size:${size}px;${anim("mo-rise", stagger(i, len, 0.8, 0.55))}"><span class="n" style="font-size:${size}px">${i + 1}</span><span>${clean(t)}</span></div>`,
       )
       .join("");
-    const ks = Math.round(u * 0.034 * scale);
+    const ks = fitWord(f.kicker.toUpperCase(), u * 0.034 * scale, maxW, { spacing: 0.18 });
     const kicker = f.kicker
       ? `<div class="k" data-no-timeline style="font-size:${ks}px;${anim("mo-rise", 0.1)}">${clean(f.kicker)}</div>`
       : "";
-    const title = fit(Math.max(...f.title.split(/\s+/).map((w) => w.length), 1), u * 0.1 * scale, 0.72, width * 0.84);
+    const title = fitWord(f.title, u * 0.1 * scale, maxW, { black: true });
     const side = Math.round(width * 0.09);
-    const maxW = width * (portrait ? 0.82 : 0.76);
     const itemH = (t: string) => Math.max(wrap(t, maxW - u * 0.095, size).lines * size * LINE, u * 0.07) + u * 0.022;
     const nat = {
       w: Math.min(maxW, width - 2 * side),

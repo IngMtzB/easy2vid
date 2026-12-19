@@ -12,7 +12,7 @@ import { buildMotionsPrompt, keptWords, proposalsToMotions, validateMotions } fr
 import { applyPatch } from "../server/patch.ts";
 import type { Cut, Edit, Motion, Word } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
-import { wrap } from "../shared/motionFit.ts";
+import { textWidth, wrap } from "../shared/motionFit.ts";
 import {
   type Assets,
   fitIn,
@@ -405,6 +405,73 @@ describe("tamaños de los motions", () => {
               expect(height - top - bottom, at).toBeGreaterThan(height * 0.15);
               expect(Number(html.match(/transform:scale\(([\d.]+)\)/)?.[1] ?? 1), at).toBeGreaterThan(0.25);
             }
+    },
+  );
+
+  test.each(["9:16", "16:9"] as const)(
+    "en %s la letra de cada texto de cada tipo se elige para que su palabra más larga quepa en la línea, sin partirla",
+    (format) => {
+      const [width, height] = format === "9:16" ? [1080, 1920] : [1920, 1080];
+      const u = Math.min(width, height);
+      const portrait = height > width;
+      const px = (html: string, re: RegExp) => Number(html.match(re)?.[1]);
+      const pad = Math.round(u * 0.07);
+      for (const word of [
+        "COMUNICACIÓN",
+        "RECOMENDACIONES",
+        "EMPRENDIMIENTO",
+        "Internacionalización",
+        "Desafortunadamente",
+      ])
+        for (const [size, scale] of [
+          ["s", 0.75],
+          ["m", 1],
+          ["l", 1.3],
+        ] as const) {
+          const at = (what: string) => `${format} ${size} ${what} ${word}`;
+          const html = (m: Motion) => compositionHtml(withMotions([{ ...m, size }], { format }));
+          // El ancho de la palabra con la letra elegida cabe en la línea (con un píxel de tolerancia por el redondeo).
+          const fits = (w: string, fs: number, avail: number, what: string, o = {}) =>
+            expect(textWidth(w, fs, o), at(what)).toBeLessThanOrEqual(avail + 1);
+
+          let h = html(motion({ type: "title", fields: f({ title: word }) }));
+          fits(word.toUpperCase(), px(h, /class="mo-big" style="font-size:(\d+)px/), width - 2 * pad, "title", {
+            black: true,
+          });
+
+          h = html(motion({ type: "side", fields: f({ items: [word, `${word} ${word}`] }) }));
+          fits(
+            word,
+            px(h, /class="si"[^>]*style="font-size:(\d+)px/),
+            width * (portrait ? 0.78 : 0.46) - u * 0.072,
+            "side",
+          );
+
+          const boxW = Math.round(width * (portrait ? 0.84 : 0.4) * Math.min(scale, 1.15));
+          h = html(motion({ type: "card", fields: f({ title: word, items: [word, "otra"] }) }));
+          fits(word, px(h, /<h3 style="font-size:(\d+)px/), boxW - u * 0.08, "card title");
+          fits(word, px(h, /class="box"[^>]*style="font-size:(\d+)px/), boxW - u * 0.08 - u * 0.042, "card item");
+
+          h = html(motion({ type: "stat", fields: f({ value: word.slice(0, 8), label: word }) }));
+          fits(
+            word.slice(0, 8).toUpperCase(),
+            px(h, /class="mo-big v"[^>]*style="font-size:(\d+)px/),
+            width * 0.88,
+            "stat value",
+            { black: true },
+          );
+          fits(word.toUpperCase(), px(h, /class="l"[^>]*style="font-size:(\d+)px/), width * 0.88, "stat label", {
+            spacing: 0.08,
+          });
+
+          h = html(motion({ type: "scene", layer: "full", fields: f({ kicker: word, title: word, items: [word] }) }));
+          const maxW = width * (portrait ? 0.82 : 0.76);
+          fits(word.toUpperCase(), px(h, /class="k"[^>]*style="font-size:(\d+)px/), maxW, "scene kicker", {
+            spacing: 0.18,
+          });
+          fits(word, px(h, /<h2 class="mo-big"[^>]*style="font-size:(\d+)px/), maxW, "scene title", { black: true });
+          fits(word, px(h, /class="it"[^>]*style="font-size:(\d+)px/), maxW - u * 0.095, "scene item");
+        }
     },
   );
 

@@ -24,6 +24,10 @@ export interface Measure {
   spacing?: number;
   /** El texto no se parte por letras (no tiene `overflow-wrap`): una palabra más larga que la línea sale de ella y la caja la absorbe. */
   keep?: boolean;
+  /** Medir todo el texto como una sola palabra (una cifra se quiere en una línea, aunque tenga espacios). */
+  whole?: boolean;
+  /** Fracción del tamaño pedido bajo la cual no se achica (0 si el texto no se parte: la palabra siempre cabe). */
+  floor?: number;
 }
 
 export const textWidth = (text: string, size: number, o: Measure = {}): number =>
@@ -56,4 +60,19 @@ export function wrap(text: string, avail: number, size: number, o: Measure = {})
     widest = Math.max(widest, Math.min(cur, avail));
   }
   return { lines, widest };
+}
+
+/** Lo más chico que se achica un texto para que su palabra más larga quepa: un tercio del tamaño pedido. */
+const MIN_WORD = 0.35;
+
+/**
+ * El tamaño de letra de un texto: el pedido (`max`), o menos si su palabra más larga no cabe en la línea (`avail`),
+ * sin bajar de un tercio. Solo una palabra que no cabe ni así se parte (un correo, una dirección, 40 letras sin espacios).
+ */
+export function fitWord(text: string, max: number, avail: number, o: Measure = {}): number {
+  const longest = Math.max(0, ...(o.whole ? [text] : text.split(/\s+/)).map((w) => textWidth(w, 1, o)));
+  return Math.max(
+    Math.floor(Math.min(max, longest > 0 ? avail / longest : max)),
+    Math.round(max * (o.floor ?? MIN_WORD)),
+  );
 }
