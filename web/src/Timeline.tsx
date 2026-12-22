@@ -19,6 +19,8 @@ interface Props {
   onMove: (id: string, range: { start: number; end: number }) => void;
   selectedGroup: string | null;
   onSelectGroup: (id: string) => void;
+  selectedMotion: string | null;
+  onSelectMotion: (id: string) => void;
   onAdd: () => void;
   /** Solo los cortes manuales se pueden quitar; los demás se restauran apagándolos. */
   onRemove: (() => void) | null;
@@ -33,6 +35,8 @@ export function Timeline({
   onSelect,
   selectedGroup,
   onSelectGroup,
+  selectedMotion,
+  onSelectMotion,
   onSeek,
   onMove,
   onAdd,
@@ -188,6 +192,22 @@ export function Timeline({
                 onClick={() => onSelectGroup(g.id)}
               >
                 {g.words.map((w) => w.text).join(" ")}
+              </button>
+            ))}
+          </div>
+          <div className="lane motions">
+            {edit.motions.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="motion-block"
+                data-off={!m.on || !edit.motionStyle.on}
+                aria-pressed={selectedMotion === m.id}
+                aria-label={t.motionBlock(precise(m.start), t.motionTypes[m.type])}
+                style={{ left: m.start * pps, width: Math.max(4, (m.end - m.start) * pps - 1) }}
+                onClick={() => onSelectMotion(m.id)}
+              >
+                {t.motionTypes[m.type]}
               </button>
             ))}
           </div>

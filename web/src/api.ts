@@ -6,7 +6,9 @@ import type {
   Health,
   Job,
   JobType,
+  Matte,
   Project,
+  ProjectImage,
   ProjectSummary,
   Video,
 } from "../../shared/api.ts";
@@ -32,14 +34,13 @@ function failure(body: string): RequestError {
 }
 
 async function send(path: string, method: string, body?: object): Promise<Response> {
-  const init =
-    body === undefined && method === "GET"
-      ? undefined
-      : {
-          method,
-          headers: { "Content-Type": "application/json" },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        };
+  // Sin cuerpo no se manda tipo de contenido: Fastify rechaza un JSON vacío (un DELETE daba 400).
+  const init: RequestInit | undefined =
+    body === undefined
+      ? method === "GET"
+        ? undefined
+        : { method }
+      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const response = await fetch(path, init).catch((cause) => {
     throw new RequestError("network", String(cause));
   });
@@ -74,6 +75,20 @@ export const api = {
   startJob: (video: string, type: JobType, methods?: CutMethod[]) =>
     request<Job>(`/api/videos/${video}/jobs`, { type, ...(methods && { methods }) }),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
+  mattes: (video: string) => request<Matte[]>(`/api/videos/${video}/mattes`),
+  images: (project: string) => request<ProjectImage[]>(`/api/projects/${project}/images`),
+  uploadImage: async (project: string, file: File): Promise<ProjectImage> => {
+    const response = await fetch(`/api/projects/${project}/images`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    }).catch((cause) => {
+      throw new RequestError("network", String(cause));
+    });
+    if (!response.ok) throw failure(await response.text());
+    return response.json();
+  },
+  deleteImage: (project: string, id: string) => send(`/api/projects/${project}/images/${id}`, "DELETE").then(() => {}),
 };
 
 /** XMLHttpRequest y no fetch: fetch no informa cuánto se ha enviado. */

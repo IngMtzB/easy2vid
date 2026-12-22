@@ -1,10 +1,12 @@
 # exportar
 
-A user exports the edit to an MP4 in the size the platforms expect, vertical or horizontal, with the cuts applied and the subtitles burned in, follows the progress and downloads it.
+A user exports the edit to an MP4 in the size the platforms expect, vertical or horizontal, with the cuts applied, the motions and the subtitles burned in, follows the progress and downloads it.
 
 ## Sub-features
 
-- `exportar-mp4` creates the file with picture, sound and subtitles.
+- `exportar-mp4` creates the file with picture, sound, motions and subtitles.
+- `exportar-motions` shows each motion at its moment in both formats, with the motions behind the person covered by the people.
+- `exportar-siluetas` computes the missing silhouettes before rendering.
 - `exportar-formato` chooses `Vertical 9:16` or `Horizontal 16:9` and moves the framing.
 - `exportar-progreso` shows the progress, also after a reload.
 - `exportar-descarga` offers the finished file and warns when it is older than the edit.
@@ -28,10 +30,13 @@ Preconditions:
 - **Measure.** Run `verify.mjs probe` on the video's `export.mp4` in the data folder, once per format. It is H.264 at 1080x1920 or 1920x1080 with an AAC track, and its duration is within 0.1 s of the preview's total (`Duración final` in `Cortes`).
 - **Size.** The file is about 12 Mbps at most (the old default gave 35 Mbps): 22 s weigh around 30 MB.
 - **Compare.** Extract a frame at the middle of the edited subtitle (`ffmpeg -ss <t> -i export.mp4 -frames:v 1 frame.png` with the binary of `ffmpeg-static`): the subtitle has the edited text, its look and the highlighted word.
+- **Motions.** With a `Título gigante` at 2 to 5 s and an `Escena completa` at 21 to 26 s ([motions](./motions.md)) on the synthetic clip, export once in `Vertical 9:16` and once in `Horizontal 16:9`. Each MP4 has the duration of the timeline within 0.1 s (`verify.mjs probe`; 37.667 s with no cuts) and, extracted at 3.2 s and at 23.5 s, shows the title (white and amber, large) and the dark scene with its three steps; at 28 s there is nothing. The fonts of the file can differ from the preview's (the renderer picks its own heavy sans).
+- **Behind the person.** With `fixtures/persona.mp4`, a `Título gigante` in `Detrás de la persona` ([motions-detras](./motions-detras.md)) and **no silhouette ready yet** (press `Exportar MP4` within a second of changing the layer, before the notice is gone): the progress bar first says `Calculando la silueta de la persona` (about 17 s for this clip), then `Exportando`. The frame at 1.8 s shows the title hidden where the two people are. Exporting again right away skips the first phase.
 - **Stale.** Change anything after exporting: the panel says `El MP4 listo es de una versión anterior de la edición. Expórtalo de nuevo.`
 
 ## Gotchas
 
+- The render runs with `HF_FAST_CAPTURE_CSSFX`, so motions do not slow it: the synthetic clip took about 74 s in 9:16; Persona, 4 s, about 37 s after its silhouette. Wait with `time` of 30 and poll.
 - The percentage stays still while the render prepares (30 seconds at 0 % or 25 % is normal) and then advances.
 - One heavy job at a time: transcribing, cutting and exporting wait for each other, and a second export shows `En espera de otro trabajo`.
 - The first export on a machine can download a headless Chrome, which takes longer.

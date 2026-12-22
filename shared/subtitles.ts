@@ -1,4 +1,4 @@
-import { type Edit, SUBTITLE_PRESETS, type SubtitlePreset } from "./api.ts";
+import { type Edit, SUBTITLE_PRESETS, type SubtitleGroup, type SubtitlePreset } from "./api.ts";
 import { type Kept, mergeRanges, sourceToFinal } from "./timeline.ts";
 
 /**
@@ -30,7 +30,24 @@ export function coverOf(
   };
 }
 
-/** Una palabra es de la línea (o de lo quitado) si su inicio cae dentro del tramo. */
+/**
+ * El lugar de cada palabra en el reloj, para saber de qué línea es. Dos palabras con el mismo inicio no se distinguirían
+ * (las dos caerían en el tramo de cada línea vecina), así que la segunda se corre 10 ms (y las que le siguen, si hace falta), más que el redondeo de los
+ * tramos y que la tolerancia de `covers`. Sirve el orden de la lista: la que va primero queda antes.
+ */
+export function tieKeys(words: { id: string; start: number }[]): Map<string, number> {
+  const keys = new Map<string, number>();
+  let last = Number.NEGATIVE_INFINITY;
+  // En orden de tiempo (estable: a igual inicio, el orden de la lista). Cada clave sube al menos 10 ms sobre la anterior,
+  // así que una palabra corrida nunca choca con la siguiente (1,00 / 1,00 / 1,01 dan 1,00 / 1,01 / 1,02).
+  for (const w of [...words].sort((a, b) => a.start - b.start)) {
+    last = w.start >= last + 0.01 - 1e-9 ? w.start : last + 0.01;
+    keys.set(w.id, last);
+  }
+  return keys;
+}
+
+/** Una palabra es de la línea (o de lo quitado) si su inicio (su lugar, ver tieKeys) cae dentro del tramo. */
 export const covers = (span: { start: number; end: number }, w: { start: number }) =>
   w.start >= span.start - 1e-3 && w.start < span.end;
 
@@ -64,6 +81,24 @@ export function litWords(words: Lit[], at: number, end: number): Lit[] {
   return clamped.map((w, i) => ({ ...w, from: at + step * i, to: at + step * (i + 1) }));
 }
 
+/** La ventana (video final) y las palabras con que se dibuja una línea; null si no se dibuja nada (todo cortado o muy corta). */
+export function lineOf(group: SubtitleGroup, kept: Kept[], free: (w: { start: number; end: number }) => boolean) {
+  const at = sourceToFinal(kept, group.start);
+  const end = sourceToFinal(kept, group.end);
+  const heard = group.words.flatMap((w) => {
+    const [from, to] = [sourceToFinal(kept, w.start), sourceToFinal(kept, w.end)];
+    if (to - from > 0.001) return [{ text: escapeHtml(w.text), from, to }];
+    // Cayó entera en un corte: ya no se dice, salvo que sea de un silencio (queda en el audio más cercano).
+    return free(w) ? [{ text: escapeHtml(w.text), from, to: from + RESCUED }] : [];
+  });
+  // La ventana de una línea editada es la que se puso, más corta o más larga; la automática llega hasta que acaba su
+  // última palabra (también la rescatada de un silencio).
+  const stop = group.edited ? end : Math.max(end, ...heard.map((w) => w.to));
+  const words = litWords(heard, at, stop);
+  if (stop - at < MIN_SHOWN || words.length === 0) return null;
+  return { at, stop, words };
+}
+
 /**
  * Las líneas en el tiempo final. La posición sale de los cortes que rigen ahora, nunca se guarda:
  * restaurar un corte mueve las líneas junto con el audio al que pertenecen.
@@ -77,19 +112,9 @@ export function subtitlesHtml(edit: Edit, kept: Kept[]): string {
   const free = silenceOnly(edit);
   return groups
     .map((group, n) => {
-      const at = sourceToFinal(kept, group.start);
-      const end = sourceToFinal(kept, group.end);
-      const heard = group.words.flatMap((w) => {
-        const [from, to] = [sourceToFinal(kept, w.start), sourceToFinal(kept, w.end)];
-        if (to - from > 0.001) return [{ text: escapeHtml(w.text), from, to }];
-        // Cayó entera en un corte: ya no se dice, salvo que sea de un silencio (queda en el audio más cercano).
-        return free(w) ? [{ text: escapeHtml(w.text), from, to: from + RESCUED }] : [];
-      });
-      // La ventana de una línea editada es la que se puso, más corta o más larga; la automática llega hasta que acaba su
-      // última palabra (también la rescatada de un silencio).
-      const stop = group.edited ? end : Math.max(end, ...heard.map((w) => w.to));
-      const words = litWords(heard, at, stop);
-      if (stop - at < MIN_SHOWN || words.length === 0) return "";
+      const line = lineOf(group, kept, free);
+      if (!line) return "";
+      const { at, stop, words } = line;
       const look = { ...style, ...group.style };
       const preset: SubtitlePreset = SUBTITLE_PRESETS.includes(look.preset) ? look.preset : "clean";
       const y = Math.min(1, Math.max(0, Number(look.y) || 0));

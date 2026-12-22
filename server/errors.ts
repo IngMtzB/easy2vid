@@ -12,6 +12,9 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   whisper_unavailable: 500,
   transcribe_failed: 500,
   provider_failed: 502,
+  matte_failed: 500,
+  image_too_big: 413,
+  unsupported_image: 415,
   internal: 500,
 };
 

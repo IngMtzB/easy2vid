@@ -3,10 +3,12 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import type { Edit } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
+import type { Assets } from "../shared/motions.ts";
 import { AppError } from "./errors.ts";
 import { FFMPEG, FFPROBE, HYPERFRAMES_BIN } from "./media.ts";
-import { readEdit, renameRetrying, writeJson } from "./store.ts";
+import { renameRetrying, writeJson } from "./store.ts";
 
 export const EXPORT_FILE = "export.mp4";
 export const EXPORT_INFO = "export.json";
@@ -14,12 +16,14 @@ export const EXPORT_INFO = "export.json";
 export async function exportVideo(
   home: string,
   dir: string,
+  /** La misma lectura de edit.json con la que se calcularon las siluetas. */
+  edit: Edit,
+  assets: Assets,
   onProgress: (progress: number) => void,
   signal: AbortSignal,
 ): Promise<void> {
   if (!existsSync(FFMPEG) || !existsSync(FFPROBE)) throw new AppError("tool_missing", "FFmpeg is not available");
-  const edit = await readEdit(dir);
-  await writeFile(join(dir, "index.html"), compositionHtml(edit));
+  await writeFile(join(dir, "index.html"), compositionHtml(edit, assets));
   const partial = join(dir, "export.partial.mp4");
   // HyperFrames trabaja con los cuadros del video en la carpeta temporal, y si lo detienen los deja ahí.
   const work = join(home, "tmp", "render");
@@ -79,6 +83,10 @@ function render(
           HYPERFRAMES_NO_UPDATE_CHECK: "1",
           HYPERFRAMES_FFMPEG_PATH: FFMPEG,
           HYPERFRAMES_FFPROBE_PATH: FFPROBE,
+          // Los motions son animaciones CSS; sin esto el render sale de la captura rápida y tarda ~3 veces más (cotejado: PSNR > 38 dB).
+          // Supone que la composición no usa blur, drop-shadow, backdrop-filter ni mix-blend-mode, que esa captura sí detectaría
+          // (hoy ni los motions ni los subtítulos los usan; lo vigila un test en test/motions.test.ts).
+          HF_FAST_CAPTURE_CSSFX: "true",
           TMPDIR: work,
           TEMP: work,
           TMP: work,

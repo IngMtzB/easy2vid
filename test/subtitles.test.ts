@@ -4,7 +4,7 @@ import { applyPatch } from "../server/patch.ts";
 import { groupWords, regroup } from "../server/subtitles.ts";
 import type { Cut, Edit, SubtitleGroup } from "../shared/api.ts";
 import { compositionHtml } from "../shared/composition.ts";
-import { groupMoment } from "../shared/subtitles.ts";
+import { groupMoment, tieKeys } from "../shared/subtitles.ts";
 import { editKept, finalToSource } from "../shared/timeline.ts";
 import { fixedTranscriber, startApp, TRANSCRIPT } from "./harness.ts";
 
@@ -627,5 +627,46 @@ describe("editar subtítulos por la API", () => {
     await v.job("transcribe");
     const after = (await v.edit()).subtitles.groups;
     expect(after.find((g) => g.words.map((w) => w.text).join(" ") === "editada")).toMatchObject({ edited: true });
+  });
+});
+
+describe("dos palabras con el mismo inicio en líneas distintas", () => {
+  test("quitar una línea no le quita la palabra a la otra", () => {
+    const words = [
+      { id: "w0", text: "Hola.", start: 1, end: 1.3 },
+      { id: "w1", text: "amigos", start: 1, end: 1.4 }, // whisper la empalma con la anterior
+      { id: "w2", text: "míos", start: 1.5, end: 1.9 },
+      { id: "w3", text: "bien", start: 5, end: 5.4 },
+    ];
+    const edit = regroup({ ...base, words });
+    const text = (e: Edit) => e.subtitles.groups.map((g) => g.words.map((w) => w.text).join(" "));
+    expect(text(edit)).toEqual(["Hola.", "amigos míos", "bien"]);
+    const [first, second] = edit.subtitles.groups;
+    // Los tramos de las dos líneas ya no se tocan en el inicio compartido.
+    expect(first?.cover.end).toBeLessThanOrEqual(second?.cover.start ?? 0);
+    const gone = applyPatch(
+      edit,
+      { revision: 1, groups: edit.subtitles.groups.filter((g) => g.id !== first?.id) },
+      "es",
+    );
+    expect(text(gone)).toEqual(["amigos míos", "bien"]);
+    // Y al revés: quitar la segunda deja la primera.
+    const other = applyPatch(
+      edit,
+      { revision: 1, groups: edit.subtitles.groups.filter((g) => g.id !== second?.id) },
+      "es",
+    );
+    expect(text(other)).toEqual(["Hola.", "bien"]);
+  });
+});
+
+describe("tieKeys", () => {
+  test("las claves son estrictamente crecientes aunque la palabra corrida alcance a la siguiente", () => {
+    const words = [1, 1, 1.01, 1.01, 1.02, 3].map((start, i) => ({ id: `w${i}`, start }));
+    const keys = [...tieKeys(words).values()];
+    for (let i = 1; i < keys.length; i++) expect((keys[i] ?? 0) - (keys[i - 1] ?? 0)).toBeGreaterThanOrEqual(0.0099);
+    expect(keys[0]).toBe(1);
+    expect(keys.at(-1)).toBe(3); // lo que no empata no se mueve
+    expect(tieKeys(words).get("w3")).toBeCloseTo(1.03, 9);
   });
 });

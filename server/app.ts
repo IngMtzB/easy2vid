@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
@@ -11,7 +11,9 @@ import { Edits } from "./edits.ts";
 import { AppError } from "./errors.ts";
 import { EXPORT_FILE, EXPORT_INFO } from "./export.ts";
 import { health } from "./health.ts";
+import { IMAGE_ID_PATTERN, imagePath, listImages, saveImage } from "./images.ts";
 import { Jobs } from "./jobs.ts";
+import { hyperframesMatte, MATTES_DIR, readMattes } from "./matte.ts";
 import { importVideo, PLAYER_DIST } from "./media.ts";
 import { applyPatch } from "./patch.ts";
 import { cliProvider } from "./providers.ts";
@@ -49,6 +51,7 @@ export async function buildApp(
     makeRunner(home, store, edits, {
       transcribe: whisperTranscriber(home),
       provider: (id) => cliProvider(id),
+      matte: hyperframesMatte(home),
       ...deps,
     }),
   );
@@ -180,8 +183,9 @@ export async function buildApp(
     async (req, reply) => {
       const { dir, project } = await store.locate(req.params.v);
       const { revision, ...patch } = req.body;
+      const images = new Set(await listImages(store.projectPath(project.id)));
       const edit = await edits.update(dir, revision, (current) =>
-        applyPatch(current, { revision, ...patch }, project.language),
+        applyPatch(current, { revision, ...patch }, project.language, images),
       );
       return withUndo(reply, dir, edit);
     },
@@ -193,7 +197,9 @@ export async function buildApp(
   });
 
   app.get<ByVideo>("/api/videos/:v/composition/", byVideo, async (req, reply) => {
-    const html = compositionHtml(await readEdit(await store.videoDir(req.params.v)));
+    const { dir, project } = await store.locate(req.params.v);
+    const assets = { mattes: await readMattes(dir), images: await listImages(store.projectPath(project.id)) };
+    const html = compositionHtml(await readEdit(dir), assets);
     // Sin el runtime incluido, el reproductor lo bajaría de un CDN.
     const runtime = `<script src="/api/${RUNTIME}"></script>\n</head>`;
     return reply.type("text/html").header("Cache-Control", "no-store").send(html.replace("</head>", runtime));
@@ -210,6 +216,41 @@ export async function buildApp(
       .header("Cache-Control", "no-cache");
   });
 
+  // Lo que la composición pide en rutas relativas: las siluetas del video y las imágenes del proyecto.
+  const fileParams = {
+    schema: {
+      params: {
+        type: "object",
+        properties: { v: id, file: { type: "string", pattern: "^[0-9a-f]{16}\\.(webm|png|jpg|webp)$" } },
+      },
+    },
+  };
+  app.get<{ Params: { v: string; file: string } }>(
+    "/api/videos/:v/composition/mattes/:file",
+    fileParams,
+    async (req, reply) => {
+      const dir = await store.videoDir(req.params.v);
+      return reply
+        .sendFile(req.params.file, join(dir, MATTES_DIR), { cacheControl: false })
+        .header("Cache-Control", "no-cache");
+    },
+  );
+  app.get<{ Params: { v: string; file: string } }>(
+    "/api/videos/:v/composition/images/:file",
+    fileParams,
+    async (req, reply) => {
+      const { project } = await store.locate(req.params.v);
+      const file = imagePath(store.projectPath(project.id), req.params.file);
+      if (!existsSync(file)) throw new AppError("not_found", "Image not found");
+      return reply
+        .sendFile(req.params.file, dirname(file), { cacheControl: false })
+        .header("Cache-Control", "no-cache");
+    },
+  );
+
+  // Qué tramos del original tienen silueta lista.
+  app.get<ByVideo>("/api/videos/:v/mattes", byVideo, async (req) => readMattes(await store.videoDir(req.params.v)));
+
   app.get(`/api/${RUNTIME}`, (_req, reply) => reply.sendFile(RUNTIME, PLAYER_DIST));
 
   app.post<ByVideo & { Body: { type: JobType; methods?: CutMethod[] } }>(
@@ -221,7 +262,7 @@ export async function buildApp(
           type: "object",
           required: ["type"],
           properties: {
-            type: { enum: ["transcribe", "cuts", "export"] },
+            type: { enum: ["transcribe", "cuts", "motions", "matte", "export"] },
             methods: { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["silence", "agent"] } },
           },
         },
@@ -240,6 +281,30 @@ export async function buildApp(
     const dir = await store.videoDir(req.params.v);
     if (!existsSync(join(dir, EXPORT_FILE))) throw new AppError("not_found", "The video has not been exported");
     return reply.sendFile(EXPORT_FILE, dir);
+  });
+
+  // Las imágenes son del proyecto: cualquier video suyo puede usarlas.
+  app.get<{ Params: { p: string } }>("/api/projects/:p/images", { schema: params("p") }, async (req) =>
+    (await listImages(store.projectPath(req.params.p))).map((id) => ({ id })),
+  );
+  app.post<{ Params: { p: string }; Body: Readable }>(
+    "/api/projects/:p/images",
+    { schema: params("p") },
+    async (req, reply) => reply.code(201).send({ id: await saveImage(store.projectPath(req.params.p), req.body) }),
+  );
+  const imageParams = {
+    schema: { params: { type: "object", properties: { p: id, i: { type: "string", pattern: IMAGE_ID_PATTERN } } } },
+  };
+  app.get<{ Params: { p: string; i: string } }>("/api/projects/:p/images/:i", imageParams, async (req, reply) => {
+    const file = imagePath(store.projectPath(req.params.p), req.params.i);
+    if (!existsSync(file)) throw new AppError("not_found", "Image not found");
+    return reply.sendFile(req.params.i, dirname(file));
+  });
+  app.delete<{ Params: { p: string; i: string } }>("/api/projects/:p/images/:i", imageParams, async (req, reply) => {
+    const file = imagePath(store.projectPath(req.params.p), req.params.i);
+    if (!existsSync(file)) throw new AppError("not_found", "Image not found");
+    await rm(file, { force: true, maxRetries: 5 });
+    return reply.code(204).send();
   });
 
   app.get<{ Params: { j: string } }>("/api/jobs/:j", { schema: params("j") }, async (req) => jobs.get(req.params.j));

@@ -78,6 +78,11 @@ export class Store {
     return dir;
   }
 
+  /** La carpeta de un proyecto que existe; 404 si no. */
+  projectPath(id: string): string {
+    return this.#projectDir(id);
+  }
+
   async createProject(name: string, settings: Partial<Pick<Project, "language" | "glossary" | "provider">> = {}) {
     const project = projectDefaults({ ...settings, id: newId(), name, createdAt: new Date().toISOString() });
     const dir = join(this.#projects, project.id);
